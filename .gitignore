@@ -25,3 +25,8 @@ coverage/
 .coverage
 htmlcov/
 .plan/
+
+# ===== 本地开发残留 =====
+.backup/
+.trae/
+tmp_*

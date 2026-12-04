@@ -3,6 +3,7 @@
 Usage:
     python manage.py rebuild_graph              # 重建所有项目
     python manage.py rebuild_graph --project-id=1  # 重建指定项目
+    python manage.py rebuild_graph --project-id=1 --volume-version-id=3  # 只重建指定卷版本
 """
 from django.core.management.base import BaseCommand
 from apps.project.models import ProjectList
@@ -16,9 +17,11 @@ class Command(BaseCommand):
         parser.add_argument(
             '--project-id', type=int, help='指定项目 ID，不指定则重建所有项目'
         )
+        parser.add_argument('--volume-version-id', type=int, default=None, help='只重建指定卷版本（不指定则按项目全量重建）')
 
     def handle(self, *args, **options):
         project_id = options.get('project_id')
+        volume_version_id = options.get('volume_version_id')
         if project_id:
             projects = ProjectList.objects.filter(pk=project_id)
             if not projects.exists():
@@ -28,8 +31,9 @@ class Command(BaseCommand):
             projects = ProjectList.objects.all()
 
         for project in projects:
-            self.stdout.write(f'重建项目 [{project.pk}] {project.title} 的图谱...')
-            GraphService.rebuild_project(project.pk)
+            scope = f'（卷版本 {volume_version_id}）' if volume_version_id else ''
+            self.stdout.write(f'重建项目 [{project.pk}] {project.title} 的图谱{scope}...')
+            GraphService.rebuild_project(project.pk, volume_version_id=volume_version_id)
             self.stdout.write(self.style.SUCCESS(f'  完成'))
 
         self.stdout.write(self.style.SUCCESS('全部完成'))

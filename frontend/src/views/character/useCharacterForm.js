@@ -147,8 +147,9 @@ function toUpdatePayload(form, rels = []) {
 /**
  * 角色表单与 CRUD composable
  * @param {import('vue').Ref} projectId
+ * @param {import('vue').Ref} volumeVersionId 当前卷版本 id（下游角色按卷版本隔离）
  */
-export function useCharacterForm(projectId) {
+export function useCharacterForm(projectId, volumeVersionId = ref(null)) {
   // ---- 关系类型配置 ----
   const relTypes = ref([...DEFAULT_REL_TYPES])
   const enToCn = ref({ ...DEFAULT_EN_TO_CN })
@@ -170,7 +171,10 @@ export function useCharacterForm(projectId) {
     if (!projectId.value) return
     loading.value = true
     try {
-      const res = await characterApi.list(projectId.value)
+      // 按卷版本收窄（未绑定 / 无卷版本时传 0，后端不识别则退回全项目）
+      const res = await characterApi.list(projectId.value, {
+        volume_version_id: volumeVersionId.value || null,
+      })
       characters.value = res.characters || []
     } catch (err) {
       console.error('加载角色失败:', err)
@@ -250,6 +254,7 @@ export function useCharacterForm(projectId) {
     try {
       const res = await characterApi.generate(projectId.value, {
         requirement: aiRequirement.value.trim(),
+        volume_version_id: volumeVersionId.value || null,
       })
       let result = extractJsonFromString(res?.data || '')
       if (Array.isArray(result)) result = result[0]
@@ -279,6 +284,7 @@ export function useCharacterForm(projectId) {
       const res = await characterApi.generate(projectId.value, {
         requirement: batchRequirement.value.trim(),
         is_batch: true,
+        volume_version_id: volumeVersionId.value || null,
       })
       const result = extractJsonFromString(res?.data || '')
       if (Array.isArray(result) && result.length) {
@@ -302,7 +308,12 @@ export function useCharacterForm(projectId) {
     }
     saving.value = true
     try {
-      await characterApi.create(projectId.value, toCreatePayload(manualForm, manualRels.value))
+      // 必须带卷版本：同名角色在不同卷版本各存一份，不带版本时后端回退到最新卷版本，
+      // 新建的角色会落到别的版本、当前列表刷不出来（见 ApiCharacterListView 的 fallback_latest）
+      await characterApi.create(projectId.value, {
+        ...toCreatePayload(manualForm, manualRels.value),
+        volume_version_id: volumeVersionId.value || null,
+      })
       showSuccess('角色创建成功')
       createVisible.value = false
       loadCharacters()
@@ -320,7 +331,10 @@ export function useCharacterForm(projectId) {
     }
     saving.value = true
     try {
-      await characterApi.create(projectId.value, toCreatePayload(aiForm, aiRels.value))
+      await characterApi.create(projectId.value, {
+        ...toCreatePayload(aiForm, aiRels.value),
+        volume_version_id: volumeVersionId.value || null,
+      })
       showSuccess('角色保存成功')
       createVisible.value = false
       loadCharacters()
@@ -351,7 +365,10 @@ export function useCharacterForm(projectId) {
         const form = reactive(makeEmptyForm())
         const rels = ref([])
         applyAiChar(form, rels, char, (r) => parseRelationships(r, normalizeRelType))
-        await characterApi.create(projectId.value, toCreatePayload(form, rels.value))
+        await characterApi.create(projectId.value, {
+          ...toCreatePayload(form, rels.value),
+          volume_version_id: volumeVersionId.value || null,
+        })
       }
 
       // 并发 3 个一组，失败重试一次
@@ -392,7 +409,10 @@ export function useCharacterForm(projectId) {
     }
     polishing.value = true
     try {
-      const res = await characterApi.polish(projectId.value, toCreatePayload(manualForm, manualRels.value))
+      const res = await characterApi.polish(projectId.value, {
+        ...toCreatePayload(manualForm, manualRels.value),
+        volume_version_id: volumeVersionId.value || null,
+      })
       const result = extractJsonFromString(res?.data || '')
       if (result && typeof result === 'object' && !Array.isArray(result)) {
         applyAiChar(manualForm, manualRels, result, (rels) => parseRelationships(rels, normalizeRelType))
@@ -471,7 +491,10 @@ export function useCharacterForm(projectId) {
     }
     polishing.value = true
     try {
-      const res = await characterApi.polish(projectId.value, toCreatePayload(editForm, editRels.value))
+      const res = await characterApi.polish(projectId.value, {
+        ...toCreatePayload(editForm, editRels.value),
+        volume_version_id: volumeVersionId.value || null,
+      })
       const result = extractJsonFromString(res?.data || '')
       if (result && typeof result === 'object' && !Array.isArray(result)) {
         applyAiChar(editForm, editRels, result, (rels) => parseRelationships(rels, normalizeRelType))

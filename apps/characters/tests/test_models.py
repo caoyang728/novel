@@ -5,7 +5,7 @@ characters 模型测试
     python manage.py test apps.characters.tests.test_models --keepdb -v2
 """
 from django.test import TestCase
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 
 from apps.characters.models import Character, CharacterTrajectory
 from apps.characters.tests.conftest import _create_test_data
@@ -154,3 +154,63 @@ class CharacterTrajectoryModelTest(TestCase):
 
         self.character.delete()
         self.assertEqual(CharacterTrajectory.objects.filter(character_id=char_id).count(), 0)
+
+
+class CharacterVersionScopedUniqueTest(TestCase):
+    """重名唯一性按「卷版本」收窄（plan-volume-version-tree.md §5）
+
+    唯一约束拆两条：绑定卷版本按 `(volume_version, name)`，未绑定（NULL）按
+    `(project, name)` —— PostgreSQL 中 NULL 互不相等，不拆则未绑定数据失去重名校验。
+    """
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from apps.project.models import ProjectList
+        from apps.outline.models import Outline
+        from apps.volume.tests.factory import make_volume_version
+
+        self.user = User.objects.create_user(username='uq_user', password='pass123')
+        self.project = ProjectList.objects.create(user=self.user, title='约束测试项目')
+        self.outline = Outline.objects.create(
+            project=self.project, version=1, content='大纲', is_locked=True,
+        )
+        self.vv1 = make_volume_version(self.project, self.outline, version=1)
+        self.vv2 = make_volume_version(self.project, self.outline, version=2)
+
+    def test_unbound_group_still_enforces_unique_name(self):
+        """未绑定（NULL）分组：同项目重名仍报 IntegrityError"""
+        Character.objects.create(project=self.project, name='张三', volume_version=None)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Character.objects.create(project=self.project, name='张三', volume_version=None)
+
+    def test_same_name_allowed_across_versions(self):
+        """不同卷版本可有同名角色（各自是独立的故事投影）"""
+        Character.objects.create(project=self.project, name='张三', volume_version=self.vv1)
+        Character.objects.create(project=self.project, name='张三', volume_version=self.vv2)
+        self.assertEqual(
+            Character.objects.filter(project=self.project, name='张三').count(), 2
+        )
+
+    def test_same_name_rejected_within_one_version(self):
+        """同一卷版本内重名报 IntegrityError"""
+        Character.objects.create(project=self.project, name='张三', volume_version=self.vv1)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Character.objects.create(
+                project=self.project, name='张三', volume_version=self.vv1
+            )
+
+    def test_bound_and_unbound_do_not_conflict(self):
+        """绑定分组与未绑定分组互不干扰"""
+        Character.objects.create(project=self.project, name='张三', volume_version=None)
+        Character.objects.create(project=self.project, name='张三', volume_version=self.vv1)
+
+        self.assertTrue(
+            Character.objects.filter(
+                project=self.project, name='张三', volume_version__isnull=True
+            ).exists()
+        )
+        self.assertTrue(
+            Character.objects.filter(
+                project=self.project, name='张三', volume_version=self.vv1
+            ).exists()
+        )

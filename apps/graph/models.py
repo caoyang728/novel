@@ -17,6 +17,14 @@ class GraphNode(models.Model):
         related_name='graph_nodes',
         verbose_name='所属项目',
     )
+    #: 图谱是「故事世界的投影」——节点 / 边均按卷版本隔离，避免跨版本矛盾共存
+    volume_version = models.ForeignKey(
+        'volume.VolumeVersion',
+        on_delete=models.CASCADE,
+        null=True, blank=True,
+        related_name='graph_nodes',
+        verbose_name='所属卷版本',
+    )
     node_type = models.CharField(max_length=20, choices=NODE_TYPE_CHOICES, verbose_name='节点类型')
     name = models.CharField(max_length=200, verbose_name='节点名称')
     description = models.TextField(blank=True, default='', verbose_name='描述')
@@ -33,10 +41,17 @@ class GraphNode(models.Model):
         verbose_name = '图谱节点'
         verbose_name_plural = '图谱节点'
         constraints = [
+            # 拆两条：绑定卷版本 / 未绑定（NULL）各自校验重名（NULL 互不相等）
+            models.UniqueConstraint(
+                fields=['volume_version', 'node_type', 'name'],
+                condition=models.Q(volume_version__isnull=False),
+                name='uq_graph_node_version_type_name',
+            ),
             models.UniqueConstraint(
                 fields=['project', 'node_type', 'name'],
-                name='unique_graph_node_per_project',
-            )
+                condition=models.Q(volume_version__isnull=True),
+                name='uq_graph_node_project_type_name_unbound',
+            ),
         ]
 
     def __str__(self):
@@ -66,6 +81,14 @@ class GraphEdge(models.Model):
         on_delete=models.CASCADE,
         related_name='graph_edges',
         verbose_name='所属项目',
+    )
+    #: 边跟随 source 节点的卷版本（唯一键不含版本维度，靠节点传递获得隔离）
+    volume_version = models.ForeignKey(
+        'volume.VolumeVersion',
+        on_delete=models.CASCADE,
+        null=True, blank=True,
+        related_name='graph_edges',
+        verbose_name='所属卷版本',
     )
     source = models.ForeignKey(
         GraphNode,

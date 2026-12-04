@@ -4,34 +4,38 @@
 - 世界观以 Markdown 整体存储，对话式 AI 构建
 - LLM 输出 patch_list（增量补丁），后端应用补丁后返回完整文档
 - 按题材（genre）选择不同的提示词骨架
-- SSE 流式协议：
-    reply_chunk  对话回复分片（显示在聊天气泡）
-    doc_chunk    文档分片（应用补丁后的完整 Markdown，分块发送）
-    complete     完成（含引导问题、选项、补丁统计）
+- SSE 流式协议（统一后，见 LLM_REFACTOR_PLAN.md 3.1）：
+    status       进度提示（含重试 / 修复）
+    chunk        应用补丁后的完整 Markdown 分片（字段 `content`）
+    complete     完成（扁平：reply / content / options / edits_applied / edits_total）
     error        错误
 """
+import json
 import re
 import traceback
 
 from django.db import close_old_connections, models
-from django.http import JsonResponse, StreamingHttpResponse
-from langchain_core.prompts import ChatPromptTemplate
+from django.http import JsonResponse
 from loguru import logger
 
-from agent.llm import get_llm
+from agent.llm_client import ResponseFormat, get_llm_client
+from agent.llm_sse import llm_sse_response
 
 from apps.project.base import BaseAPIView
+# 索引显式触发入口：内容 / 定稿状态变更后由写入方主动触发重建
+from apps.knowledge.services import sync_worldview_index
 from .models import WorldView, WorldViewChatHistory
+from .services import restore_worldview, soft_delete_worldview
 from .prompts import (
-    WORLDVIEW_CONTEXT_TEMPLATE,
     WORLDVIEW_BUILD_USER_PROMPT,
-    WORLDVIEW_FACTION_EXTRACT_PROMPT,
-    WORLDVIEW_GENRE_PROMPTS_DICT,
-    WORLDVIEW_JSON_REPAIR_PROMPT,
+    # remove: 死代码（前端无入口），2026-09-26 软删除标记
+    REMOVE_WORLDVIEW_FACTION_EXTRACT_PROMPT,
+    build_worldview_system_prompt,
 )
 from apps.project.utils import (
-    get_genre_guide, get_genre_label, run_retry_loop,
+    get_genre_label, validate_patch_data,
 )
+from .schemas import WORLDVIEW_BUILD_SCHEMA
 
 
 class BaseWorldAPIView(BaseAPIView):
@@ -57,7 +61,6 @@ def _get_or_create_doc(project):
     doc = WorldView.objects.create(
         project=project,
         version=max_v + 1,
-        genre=project.genre or 'general',
         content='',
         title='',
     )
@@ -69,6 +72,7 @@ def _get_or_create_doc(project):
 def _apply_patch_data(data, base_content):
     """将已校验的 patch data 应用到基准文档，返回结果 dict"""
     patch_list = data.get('patch_list', [])
+    reply = data.get('reply', '')
     question = data.get('question', '')
     options = data.get('options', [])
 
@@ -115,6 +119,7 @@ def _apply_patch_data(data, base_content):
     return {
         'new_content': result_text,
         'title': title,
+        'reply': reply,
         'question': question,
         'options': options if isinstance(options, list) else [],
         'edits_applied': applied_count,
@@ -172,6 +177,9 @@ class ApiWorldviewView(BaseWorldAPIView):
             doc.version = (doc.version or 1) + 1
 
         doc.save()
+        # 仅「正文变更 + 已锁定」才触发索引（标题变更 / 未锁定编辑不触发）
+        if content is not None and doc.is_locked:
+            sync_worldview_index(doc)
 
         resp = {
             'exists': True,
@@ -191,10 +199,13 @@ class ApiWorldviewView(BaseWorldAPIView):
 class ApiWorldviewStreamView(BaseWorldAPIView):
     """世界观文档对话流式构建（patch_list 增量补丁协议）
 
-    请求体：{ message: 用户输入, messages: [{role, content}...], genre?: 题材 }
-    流程：LLM 输出 JSON patch → 后端应用补丁 → 分块返回完整文档
-    输出协议：reply_chunk / doc_chunk / complete / error
+    请求体：{ message: 用户输入, messages: [{role, content}...], current_content?: 当前工作内容 }
+    流程：LLM 输出 JSON patch → 后端应用补丁 → 分块推送完整文档 → complete
+    输出协议：status / chunk（字段 `content`，应用补丁后的文档分片）/ complete（扁平）/ error
     """
+
+    #: 文档预览分片大小（字符）
+    DOC_CHUNK_SIZE = 50
 
     def post(self, request, project_id):
         project = self.get_project_or_404(request, project_id)
@@ -212,112 +223,100 @@ class ApiWorldviewStreamView(BaseWorldAPIView):
         # 题材统一从 project 获取
         effective_genre = project.genre or 'general'
 
-        def generate():
-            try:
-                close_old_connections()
-                doc = _get_or_create_doc(project)
+        doc = _get_or_create_doc(project)
 
-                # 持久化用户消息
-                WorldViewChatHistory.objects.create(
-                    worldview=doc, role='user', content=user_input
-                )
+        # 持久化用户消息
+        WorldViewChatHistory.objects.create(
+            worldview=doc, role='user', content=user_input
+        )
 
-                # 确定补丁基准：前端传来的当前工作内容 > 数据库持久化内容
-                base_content = current_content if current_content is not None else (doc.content or '')
+        # 确定补丁基准：前端传来的当前工作内容 > 数据库持久化内容
+        base_content = current_content if current_content is not None else (doc.content or '')
 
-                # 构建提示词
-                genre_name_label = get_genre_label(effective_genre)
-                genre_guide_text = get_genre_guide(effective_genre, WORLDVIEW_GENRE_PROMPTS_DICT).format(
-                    genre_name=genre_name_label,
-                )
-                context_text = WORLDVIEW_CONTEXT_TEMPLATE.format(
-                    current_doc=base_content or '（空，首次生成）',
-                    novel_name=project.title or '小说',
-                )
-                system_prompt = genre_guide_text + '\n\n' + context_text
+        # 构建提示词：层1 基础约束层 + 层2 协议约束层 + 层3 题材约束层 + 层4 上下文层，统一走组装函数
+        system_prompt = build_worldview_system_prompt(
+            genre=effective_genre,
+            current_doc=base_content or '',
+            novel_name=project.title,
+        )
 
-                # 构建消息列表：system + history + user
-                messages = [("system", system_prompt)]
-                # 使用前端传入的历史消息（格式：[{role: 'user'|'assistant', content: '...'}]）
-                for msg in history_messages:
-                    role = msg.get('role', 'user')
-                    content = msg.get('content', '')
-                    if role in ('user', 'assistant') and content:
-                        messages.append((role, content))
-                messages.append(("user", WORLDVIEW_BUILD_USER_PROMPT.format(
-                    user_input=user_input,
-                )))
+        # 构建消息列表：system + history + user
+        messages = [("system", system_prompt)]
+        for msg in history_messages:
+            role = msg.get('role', 'user')
+            content = msg.get('content', '')
+            if role in ('user', 'assistant') and content:
+                messages.append((role, content))
+        messages.append(("user", WORLDVIEW_BUILD_USER_PROMPT.format(user_input=user_input)))
 
-                prompt = ChatPromptTemplate.from_messages(messages)
+        def _apply_patches(item):
+            """应用补丁 → 持久化助手消息 → 返回扁平 complete 载荷
 
-                llm = get_llm(user=request.user, scene="worldview_build")
-                chain = prompt | llm
+            传入的是最终 `LLMResponse`（`data` 为已通过 `validate_patch_data` 的 patch JSON）。
+            """
+            close_old_connections()
+            data = item.data if isinstance(item.data, dict) else {}
+            result = _apply_patch_data(data, base_content)
 
-                # ============ 三轮容错机制 ============
-                result, full_content = yield from run_retry_loop(
-                    chain=chain,
-                    prompt=prompt,
-                    user_input=user_input,
-                    scene="worldview_build",
-                    apply_fn=_apply_patch_data,
-                    base_content=base_content,
-                    sse_event_fn=self.sse_event,
-                    get_chunk_text_fn=self.get_chunk_text,
-                    log_token_usage_fn=self.log_token_usage,
-                    user=request.user,
-                    project=project,
-                    log_prefix='[WV_DOC]',
-                    max_rounds=3,
-                    get_stream_input=lambda ri: {"user_input": ri},
-                    json_repair_prompt=WORLDVIEW_JSON_REPAIR_PROMPT,
-                )
+            new_content = result.get('new_content', '')
+            assistant_reply = result.get('reply') or ''
+            assistant_question = result.get('question') or ''
+            options = result.get('options', [])
 
-                # 三轮均失败（run_retry_loop 已发送 error 事件）
-                if result is None:
-                    return
+            logger.info(f'[WV_DOC] patches: applied={result.get("edits_applied", 0)}/{result.get("edits_total", 0)}, '
+                        f'reply_len={len(assistant_reply)}, question_len={len(assistant_question)}, '
+                        f'content_len={len(new_content)}')
 
-                logger.info(f'[WV_DOC] patches: applied={result.get("edits_applied", 0)}/{result.get("edits_total", 0)}, '
-                            f'question_len={len(result.get("question", ""))}, content_len={len(result.get("new_content", ""))}')
+            # 持久化助手消息：content 存 reply + question（只写不回读，保持消息日志完整）
+            history_content = '\n\n'.join(t for t in (assistant_reply, assistant_question) if t) or '世界观文档已更新'
+            WorldViewChatHistory.objects.create(
+                worldview=doc, role='assistant',
+                content=history_content,
+                options=options or []
+            )
 
-                new_content = result.get('new_content', '')
-                assistant_reply = result.get('question', '')
-                options = result.get('options', [])
+            return {
+                'reply': assistant_reply,
+                'question': assistant_question or None,
+                'content': new_content or base_content,
+                'options': options,
+                'edits_applied': result.get('edits_applied', 0),
+                'edits_total': result.get('edits_total', 0),
+            }
 
-                # 2. 仅流式发送文档内容（不自动保存，由用户手动触发保存）
-                if new_content and new_content.strip() != base_content.strip():
-                    # 分块发送文档内容（更新左侧预览）
-                    chunk_size = 50
-                    for i in range(0, len(new_content), chunk_size):
-                        yield self.sse_event('doc_chunk', {'chunk': new_content[i:i + chunk_size]})
+        def _doc_chunks(value):
+            """把应用补丁后的完整文档分片推送（前端左侧预览实时刷新）"""
+            content = (value or {}).get('content') or ''
+            if not content.strip() or content.strip() == base_content.strip():
+                return []
+            return [content[i:i + self.DOC_CHUNK_SIZE]
+                    for i in range(0, len(content), self.DOC_CHUNK_SIZE)]
 
-                # 持久化助手消息
-                WorldViewChatHistory.objects.create(
-                    worldview=doc, role='assistant',
-                    content=assistant_reply or '世界观文档已更新',
-                    options=options or []
-                )
+        client = get_llm_client(
+            user=request.user, scene='worldview_build', project=project,
+            response_format=ResponseFormat.JSON,
+            # schema 就近定义在本 app（见 apps/worldview/schemas.py），调用时显式传入
+            json_schema=WORLDVIEW_BUILD_SCHEMA,
+        )
 
-                # 3. 发送完成信号
-                yield self.sse_event('complete', {
-                    'reply': assistant_reply,
-                    'content': new_content or base_content,
-                    'options': options,
-                    'edits_applied': result.get('edits_applied', 0),
-                    'edits_total': result.get('edits_total', 0),
-                })
-
-            except Exception as e:
-                logger.error(f'世界观文档流式生成异常: {e}')
-                logger.error(traceback.format_exc())
-                yield self.sse_event('error', {'message': str(e)})
-
-        response = StreamingHttpResponse(generate(), content_type='text/event-stream')
-        response['Cache-Control'] = 'no-cache'
-        response['X-Accel-Buffering'] = 'no'
-        return response
+        return llm_sse_response(
+            client,
+            messages=messages,
+            structured=True,
+            structured_kwargs={
+                'post_validate': validate_patch_data,
+                'preferred_keys': ('patch_list',),
+                'max_rounds': 3,
+            },
+            timeout=600,
+            error_msg='世界观生成失败，请重试',
+            post_process=_apply_patches,
+            post_chunks=_doc_chunks,
+        )
 
 
-class ApiWorldviewFactionExtractView(BaseWorldAPIView):
+# remove: 死代码（前端无入口），2026-09-26 软删除标记
+class RemoveApiWorldviewFactionExtractView(BaseWorldAPIView):
     """从世界观文档提取阵营索引（供角色表单下拉框使用）"""
 
     def post(self, request, project_id):
@@ -327,19 +326,23 @@ class ApiWorldviewFactionExtractView(BaseWorldAPIView):
         if not (doc.content or '').strip():
             return self.success_response({'faction_index': [], 'message': '文档为空，暂无阵营'})
 
-        prompt = ChatPromptTemplate.from_messages([
-            ("system", "你是信息提取助手，严格按要求输出 JSON。"),
-            ("human", WORLDVIEW_FACTION_EXTRACT_PROMPT),
-        ])
-
         try:
-            llm = get_llm(user=request.user, scene="worldview_chat")
-            chain = prompt | llm
-            result = chain.invoke({"doc_content": doc.content})
-            self.log_token_usage('worldview_faction_extract', result=result,
-                                 user=request.user, project=project)
+            client = get_llm_client(
+                user=request.user, scene='worldview_chat', project=project,
+                response_format=ResponseFormat.TEXT,
+                # 独立任务类型仅用于 token 记录标签（D17）
+                task_type='worldview_faction_extract',
+            )
+            # 取词 + 渲染直接引用本 app 的 prompts 常量
+            faction_user_prompt = REMOVE_WORLDVIEW_FACTION_EXTRACT_PROMPT.format(
+                doc_content=doc.content,
+            )
+            result = client.invoke([
+                ("system", "你是信息提取助手，严格按要求输出 JSON。"),
+                ("human", faction_user_prompt),
+            ])
 
-            text = result.content if hasattr(result, 'content') else str(result)
+            text = result.data or ''
             factions = []
             try:
                 m = re.search(r'\[.*\]', text, re.DOTALL)
@@ -374,28 +377,33 @@ class ApiWorldviewVersionsView(BaseWorldAPIView):
 
     def get(self, request, project_id):
         project = self.get_project_or_404(request, project_id)
-        versions = WorldView.objects.filter(project=project, is_deleted=False)
-        latest_id = versions.first().id if versions.exists() else None
+        versions = WorldView.objects.filter(project=project)
+        latest_id = (
+            versions.filter(is_deleted=False).first().id
+            if versions.filter(is_deleted=False).exists() else None
+        )
         data = [{
             'id': v.id,
             'version_number': v.version,
             'snapshot': (v.content or '')[:500],
             'is_current': v.id == latest_id,
-            'is_finalized': v.is_finalized,
+            'is_locked': v.is_locked,
+            'is_deleted': v.is_deleted,
+            'deleted_at': v.deleted_at.isoformat() if v.deleted_at else None,
             'created_at': v.created_at.strftime('%Y-%m-%d %H:%M'),
         } for v in versions]
 
-        latest = data[0] if data else None
+        latest = next((d for d in data if not d['is_deleted']), None)
         return self.success_response({'versions': data, 'latest': latest})
 
 
 class ApiWorldviewVersionLoadView(BaseWorldAPIView):
-    """加载指定版本"""
+    """加载指定版本（含已删除版本，供恢复预览）"""
 
     def get(self, request, project_id, version_id):
         project = self.get_project_or_404(request, project_id)
         version = WorldView.objects.filter(
-            id=version_id, project=project, is_deleted=False
+            id=version_id, project=project
         ).first()
         if not version:
             return self.error_response('版本不存在')
@@ -404,7 +412,9 @@ class ApiWorldviewVersionLoadView(BaseWorldAPIView):
             'id': version.id,
             'version_number': version.version,
             'content': version.content,
-            'is_finalized': version.is_finalized,
+            'is_locked': version.is_locked,
+            'is_deleted': version.is_deleted,
+            'deleted_at': version.deleted_at.isoformat() if version.deleted_at else None,
             'last_question': version.last_question,
             'last_options': version.last_options or [],
         })
@@ -466,6 +476,9 @@ class ApiWorldviewVersionUpdateView(BaseWorldAPIView):
         version.last_question = (request.data.get('last_question') or '').strip()
         version.last_options = request.data.get('last_options') or []
         version.save(update_fields=['content', 'last_question', 'last_options', 'updated_at'])
+        # 正文变更 + 已锁定 → 重建索引；未锁定版本不入库
+        if version.is_locked:
+            sync_worldview_index(version)
 
         return self.success_response({
             'id': version.id,
@@ -475,7 +488,7 @@ class ApiWorldviewVersionUpdateView(BaseWorldAPIView):
 
 
 class ApiWorldviewVersionLockView(BaseWorldAPIView):
-    """锁定版本（设为定稿）"""
+    """锁定版本"""
 
     def post(self, request, project_id, version_id):
         project = self.get_project_or_404(request, project_id)
@@ -485,13 +498,25 @@ class ApiWorldviewVersionLockView(BaseWorldAPIView):
         if not version:
             return self.error_response('版本不存在')
 
-        version.is_finalized = True
-        version.save(update_fields=['is_finalized', 'updated_at'])
-        return self.success_response({'id': version.id, 'is_finalized': True})
+        version.is_locked = True
+        version.save(update_fields=['is_locked', 'updated_at'])
+        # 锁定 → 显式入向量库
+        sync_worldview_index(version)
+        return self.success_response({'id': version.id, 'is_locked': True})
+
+
+def count_worldview_references(version):
+    """统计某世界观版本被多少条未删除大纲引用（解锁前校验）"""
+    from apps.outline.models import Outline
+    return Outline.objects.filter(worldview=version, is_deleted=False).count()
 
 
 class ApiWorldviewVersionUnlockView(BaseWorldAPIView):
-    """解锁版本"""
+    """解锁版本（被大纲引用时拒绝，R6）
+
+    解锁的引用拦截（R6）保持不变：解锁只是「取消定稿」，若仍被大纲引用会导致
+    大纲引用一个未定稿世界观，因此保留拦截。删除才走级联（见 DeleteView）。
+    """
 
     def post(self, request, project_id, version_id):
         project = self.get_project_or_404(request, project_id)
@@ -501,13 +526,26 @@ class ApiWorldviewVersionUnlockView(BaseWorldAPIView):
         if not version:
             return self.error_response('版本不存在')
 
-        version.is_finalized = False
-        version.save(update_fields=['is_finalized', 'updated_at'])
-        return self.success_response({'id': version.id, 'is_finalized': False})
+        ref_count = count_worldview_references(version)
+        if ref_count:
+            return self.error_response(
+                f'该世界观已被 {ref_count} 个大纲版本引用，无法解锁。'
+                f'请先删除或迁移这些大纲后再解锁'
+            )
+
+        version.is_locked = False
+        version.save(update_fields=['is_locked', 'updated_at'])
+        # 解锁 → 显式下线向量
+        sync_worldview_index(version)
+        return self.success_response({'id': version.id, 'is_locked': False})
 
 
 class ApiWorldviewVersionDeleteView(BaseWorldAPIView):
-    """删除版本（软删除）"""
+    """删除世界观版本（级联软删除，被大纲引用不再拦截）
+
+    软删自身 + 其下全部大纲及这些大纲下的卷版本（下游跟随）。
+    锁定版本需先解锁才能删。
+    """
 
     def post(self, request, project_id, version_id):
         project = self.get_project_or_404(request, project_id)
@@ -517,13 +555,26 @@ class ApiWorldviewVersionDeleteView(BaseWorldAPIView):
         if not version:
             return self.error_response('版本不存在')
 
-        if version.is_finalized:
-            return self.error_response('已定稿版本不能删除，请先解锁')
+        if version.is_locked:
+            return self.error_response('已锁定版本不能删除，请先解锁')
 
-        version.is_deleted = True
-        version.save(update_fields=['is_deleted', 'updated_at'])
+        soft_delete_worldview(version)
+        return self.success_response({'deleted': True, 'deleted_at': version.deleted_at.isoformat()})
 
-        return self.success_response({'deleted': True})
+
+class ApiWorldviewVersionRestoreView(BaseWorldAPIView):
+    """恢复世界观版本（级联恢复：向下全部大纲及其卷版本）"""
+
+    def post(self, request, project_id, version_id):
+        project = self.get_project_or_404(request, project_id)
+        version = WorldView.objects.filter(
+            id=version_id, project=project, is_deleted=True
+        ).first()
+        if not version:
+            return self.error_response('版本不存在或未删除')
+
+        restore_worldview(version)
+        return self.success_response({'id': version.id, 'restored': True})
 
 
 

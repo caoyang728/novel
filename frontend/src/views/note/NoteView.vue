@@ -1,11 +1,20 @@
 <template>
   <div class="note-view">
-    <Teleport defer to="#header-right-teleport">
-      <AppButton variant="accent" @click="openAddModal">
+    <Teleport
+      defer
+      to="#header-right-teleport"
+    >
+      <AppButton
+        variant="accent"
+        @click="openAddModal"
+      >
         <el-icon><Plus /></el-icon> 新建笔记
       </AppButton>
     </Teleport>
-    <div class="note-layout" v-loading="loading">
+    <div
+      v-loading="loading"
+      class="note-layout"
+    >
       <!-- 左侧：列表 -->
       <aside class="note-list glass-surface">
         <div class="list-filters">
@@ -16,16 +25,37 @@
             size="small"
             :prefix-icon="Search"
           />
-          <el-select v-model="statusFilter" size="small" class="status-filter">
-            <el-option label="全部" value="" />
-            <el-option label="未使用" value="unused" />
-            <el-option label="已使用" value="used" />
-            <el-option label="已发布" value="published" />
+          <el-select
+            v-model="statusFilter"
+            size="small"
+            class="status-filter"
+            :empty-values="[null, undefined]"
+          >
+            <el-option
+              label="全部"
+              value=""
+            />
+            <el-option
+              label="未使用"
+              value="unused"
+            />
+            <el-option
+              label="已使用"
+              value="used"
+            />
+            <el-option
+              label="已发布"
+              value="published"
+            />
           </el-select>
         </div>
 
         <div class="list-body">
-          <EmptyState v-if="filteredNotes.length === 0" icon="EditPen" text="暂无随手记" />
+          <EmptyState
+            v-if="filteredNotes.length === 0"
+            icon="EditPen"
+            text="暂无随手记"
+          />
           <div
             v-for="note in filteredNotes"
             :key="note.id"
@@ -33,11 +63,19 @@
             :class="{ active: currentNote?.id === note.id }"
             @click="selectNote(note.id)"
           >
-            <div class="note-item-title text-ellipsis">{{ note.title || '无标题' }}</div>
-            <div class="note-item-preview">{{ note.content }}</div>
+            <div class="note-item-title text-ellipsis">
+              {{ note.title || '无标题' }}
+            </div>
+            <div class="note-item-preview">
+              {{ note.content }}
+            </div>
             <div class="note-item-footer">
               <span class="note-item-date">{{ note.created_at }}</span>
-              <el-tag size="small" :type="statusTagType(note.status)" effect="plain">
+              <el-tag
+                size="small"
+                :type="statusTagType(note.status)"
+                effect="plain"
+              >
                 {{ note.status_display || STATUS_LABELS[note.status] }}
               </el-tag>
             </div>
@@ -47,7 +85,11 @@
 
       <!-- 右侧：编辑器 -->
       <section class="note-editor glass-panel">
-        <EmptyState v-if="!currentNote" icon="EditPen" text="选择左侧笔记查看，或新建一条" />
+        <EmptyState
+          v-if="!currentNote"
+          icon="EditPen"
+          text="选择左侧笔记查看，或新建一条"
+        />
 
         <template v-else>
           <div class="editor-header">
@@ -70,9 +112,18 @@
                 :disabled="editing"
                 @change="updateStatus"
               >
-                <el-option label="📝 未使用" value="unused" />
-                <el-option label="✅ 已使用" value="used" />
-                <el-option label="🚀 已发布" value="published" />
+                <el-option
+                  label="📝 未使用"
+                  value="unused"
+                />
+                <el-option
+                  label="✅ 已使用"
+                  value="used"
+                />
+                <el-option
+                  label="🚀 已发布"
+                  value="published"
+                />
               </el-select>
             </div>
           </div>
@@ -91,22 +142,42 @@
             <span class="word-count">{{ wordCount }} 字</span>
             <div class="footer-actions">
               <template v-if="!editing">
-                <AppButton variant="ai" :loading="polishing" @click="aiPolish('edit')">
+                <AppButton
+                  variant="ai"
+                  :loading="polishing"
+                  @click="aiPolish('edit')"
+                >
                   <el-icon><MagicStick /></el-icon> AI 润色
                 </AppButton>
-                <AppButton variant="accent" @click="enterEdit">
+                <AppButton
+                  variant="accent"
+                  @click="enterEdit"
+                >
                   <el-icon><Edit /></el-icon> 编辑
                 </AppButton>
-                <AppButton variant="danger" @click="confirmDelete">
+                <AppButton
+                  variant="danger"
+                  @click="confirmDelete"
+                >
                   <el-icon><Delete /></el-icon> 删除
                 </AppButton>
               </template>
               <template v-else>
-                <AppButton variant="ai" :loading="polishing" @click="aiPolish('edit')">
+                <AppButton
+                  variant="ai"
+                  :loading="polishing"
+                  @click="aiPolish('edit')"
+                >
                   <el-icon><MagicStick /></el-icon> AI 润色
                 </AppButton>
-                <AppButton @click="cancelEdit">取消</AppButton>
-                <AppButton variant="accent" :loading="saving" @click="saveNote">
+                <AppButton @click="cancelEdit">
+                  取消
+                </AppButton>
+                <AppButton
+                  variant="accent"
+                  :loading="saving"
+                  @click="saveNote"
+                >
                   保存
                 </AppButton>
               </template>
@@ -125,7 +196,10 @@
       <div class="add-form">
         <div class="form-field">
           <label class="form-label">标题</label>
-          <el-input v-model="addForm.title" placeholder="给灵感起个名字（可选）..." />
+          <el-input
+            v-model="addForm.title"
+            placeholder="给灵感起个名字（可选）..."
+          />
         </div>
         <div class="form-field">
           <label class="form-label">
@@ -145,12 +219,22 @@
 
       <template #footer>
         <div class="modal-footer-content">
-          <AppButton variant="ai" :loading="polishing" @click="aiPolish('new')">
+          <AppButton
+            variant="ai"
+            :loading="polishing"
+            @click="aiPolish('new')"
+          >
             <el-icon><MagicStick /></el-icon> AI 润色
           </AppButton>
           <div class="footer-right">
-            <AppButton @click="addModalVisible = false">取消</AppButton>
-            <AppButton variant="accent" :loading="saving" @click="addNote">
+            <AppButton @click="addModalVisible = false">
+              取消
+            </AppButton>
+            <AppButton
+              variant="accent"
+              :loading="saving"
+              @click="addNote"
+            >
               <el-icon><Plus /></el-icon> 添加
             </AppButton>
           </div>
@@ -340,27 +424,7 @@ async function addNote() {
   }
 }
 
-// ===== AI 润色（流式，解析 ════TITLE/CONTENT 标记） =====
-const TITLE_START = '════TITLE_START════'
-const TITLE_END = '════TITLE_END════'
-const CONTENT_START = '════CONTENT_START════'
-const CONTENT_END = '════CONTENT_END════'
-
-function parseMarkers(buffer) {
-  let title = ''
-  let content = ''
-  const ts = buffer.indexOf(TITLE_START)
-  const te = buffer.indexOf(TITLE_END)
-  if (ts !== -1 && te !== -1 && te > ts) {
-    title = buffer.substring(ts + TITLE_START.length, te).trim()
-  }
-  const cs = buffer.indexOf(CONTENT_START)
-  const ce = buffer.indexOf(CONTENT_END)
-  if (cs !== -1 && ce !== -1 && ce > cs) {
-    content = buffer.substring(cs + CONTENT_START.length, ce).trim()
-  }
-  return { title, content }
-}
+// ===== AI 润色（流式，后端返回标准 JSON：{ title, content }） =====
 
 async function aiPolish(mode) {
   const isEdit = mode === 'edit'
@@ -371,32 +435,27 @@ async function aiPolish(mode) {
   }
 
   polishing.value = true
-  let buffer = ''
+  let result = null
   try {
     await sseController.stream(
       `/api/projects/${projectId.value}/notes/polish/`,
       {
         body: { content, title: isEdit ? form.title : addForm.title || undefined },
-      },
-      (chunk) => {
-        buffer += chunk
-        // 标题解析后实时回填
-        const { title } = parseMarkers(buffer)
-        if (title) {
-          if (isEdit) form.title = title
-          else addForm.title = title
-        }
+        onComplete: (evt) => {
+          result = evt
+        },
       },
     )
 
-    const { title, content: finalContent } = parseMarkers(buffer)
+    const finalTitle = result?.title || ''
+    const finalContent = result?.content || ''
     if (!finalContent) {
       showError('AI 润色失败：未解析到内容')
       return
     }
 
     if (isEdit) {
-      form.title = title || form.title
+      form.title = finalTitle || form.title
       form.content = finalContent
       wordCount.value = finalContent.length
       // 自动保存
@@ -416,7 +475,7 @@ async function aiPolish(mode) {
         saving.value = false
       }
     } else {
-      addForm.title = title || addForm.title
+      addForm.title = finalTitle || addForm.title
       addForm.content = finalContent
       addWordCount.value = finalContent.length
       showSuccess('AI 润色完成')
@@ -449,12 +508,10 @@ onBeforeUnmount(() => {
   position: relative;
   flex-shrink: 0;
 }
-.project-layout:has(.note-view) .project-content {
+.project-layout:has(.note-view) .page-body {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  max-width: none;
-  padding: 0;
 }
 </style>
 
@@ -470,7 +527,6 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 12px;
   min-height: 0;
-  padding: 12px;
 }
 
 // 左侧列表
@@ -509,7 +565,7 @@ onBeforeUnmount(() => {
   margin-bottom: 6px;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: var(--overlay-weak);
   }
 
   &.active {
@@ -530,6 +586,7 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
   line-height: 1.5;
   display: -webkit-box;
+  line-clamp: 2;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
@@ -590,7 +647,7 @@ onBeforeUnmount(() => {
   :deep(.el-textarea__inner) {
     height: 100% !important;
     min-height: 320px;
-    background: rgba(255, 255, 255, 0.03);
+    background: var(--overlay-subtle);
     color: var(--text-primary);
     line-height: 1.8;
   }

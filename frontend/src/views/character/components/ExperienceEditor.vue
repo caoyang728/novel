@@ -1,6 +1,10 @@
 <template>
   <div class="exp-editor">
-    <div v-for="(exp, index) in modelValue" :key="index" class="exp-row">
+    <div
+      v-for="(exp, index) in modelValue"
+      :key="index"
+      class="exp-row"
+    >
       <el-input
         v-model="exp.chapter"
         class="exp-chapter"
@@ -15,17 +19,33 @@
         placeholder="描述该章节发生的重要事件..."
         maxlength="2000"
       />
-      <AppButton variant="danger" size="small" circle text @click="removeExp(index)">
+      <AppButton
+        variant="danger"
+        size="small"
+        circle
+        text
+        @click="removeExp(index)"
+      >
         <el-icon><Delete /></el-icon>
       </AppButton>
     </div>
 
-    <AppButton variant="accent" size="small" class="exp-add" @click="addExp">
+    <AppButton
+      variant="accent"
+      size="small"
+      class="exp-add"
+      @click="addExp"
+    >
       <el-icon><Plus /></el-icon>
       添加经历
     </AppButton>
 
-    <p v-if="!modelValue.length" class="exp-hint">暂无经历记录，可按章节记录角色的关键事件。</p>
+    <p
+      v-if="!modelValue.length"
+      class="exp-hint"
+    >
+      暂无经历记录，可按章节记录角色的关键事件。
+    </p>
   </div>
 </template>
 

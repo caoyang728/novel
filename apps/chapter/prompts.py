@@ -1,86 +1,39 @@
-# ========== 章节生成（标题+内容，分隔符格式） ==========
-
-# 章节生成（标题+内容，分隔符格式）
-CHAPTER_SUMMARY_SYSTEM_PROMPT = '''你是一位专业的小说创作家，擅长根据卷大纲创作精彩的小说章节内容。
-
-【输出格式】
-使用分隔符格式输出每个章节，每章格式如下：
-════CONTENT_START════
-{{"chapter_number": 1, "title": "章节标题", "content": "章节正文"}}
-════CONTENT_END════
-
-【JSON格式严格要求】
-1. 每个分隔符块内必须是合法的JSON对象
-2. 字符串值中的换行必须使用 \\n 转义，制表符必须使用 \\t 转义，不能出现未转义的控制字符
-3. 字符串值中的双引号必须使用 \\" 转义
-4. 不要在JSON中使用注释(// 或 /* */)
-5. content字段中的段落换行使用 \\n\\n 表示
-6. 不要有尾随逗号
-7. 确保所有花括号、方括号、双引号正确配对和闭合
-8. 不要用```json```包裹，直接输出'''
-
-CHAPTER_SUMMARY_USER_PROMPT = '''请根据以下卷大纲，为该卷生成所有章节的标题和内容：
-
-卷号：{volume_number}
-卷标题：{volume_title}
-卷摘要：{volume_summary}
-{chapter_count_section}
-
-卷大纲：
-{volume_outline}
-
-{chapter_count_requirement}
-每章包括：
-1. 章节号
-2. 章节标题
-3. 章节内容（完整的章节正文，2000-4000字）
-
-生成要求：
-1. {chapter_count_rule}
-2. 章节内容应详细体现卷大纲中的情节走向
-3. 章节之间情节衔接自然，节奏合理
-4. 每章内容应包含关键事件、人物出场和情节转折
-5. 文笔流畅，人物性格鲜明，细节丰富
-
-{prev_batch_context}
-
-请使用分隔符格式输出，每章格式如下：
-════CONTENT_START════
-{{"chapter_number": 1, "title": "章节标题", "content": "章节正文"}}
-════CONTENT_END════
-
-【重要】
-- 每个分隔符块内是独立的JSON对象，不要合并成数组
-- content中的段落之间用\\n\\n分隔
-- 所有换行符必须转义为\\n
-- 不要有尾随逗号
-- 确保每个JSON对象格式完全合法'''
-
-
 # ========== 阶段1：生成章节标题+概述 ==========
 
 CHAPTER_OUTLINE_SYSTEM_PROMPT = '''你是一位专业的小说章节设计助手，擅长根据卷大纲规划章节结构。请严格按照JSON格式返回。
 
+【世界观设定】
+{worldview}
+
+【人物清单】
+{characters}
+
+【项目大纲 - 不可违反】
+{project_outline}
+
 【输出格式】
-使用分隔符格式输出每个章节，每章格式如下：
-════CONTENT_START════
-{{"chapter_number": 1, "title": "章节标题", "summary": "章节概述"}}
-════CONTENT_END════
+只输出一个 JSON 对象，`chapters` 数组的每个元素对应一章。
+★ 元素个数必须等于本次要求生成的章节数（示例只示意结构，不代表只输出这三章；严禁只输出 1 章）：
+{{"chapters": [
+  {{"chapter_number": 1, "title": "第一章标题", "summary": "第一章概述"}},
+  {{"chapter_number": 2, "title": "第二章标题", "summary": "第二章概述"}},
+  {{"chapter_number": 3, "title": "第三章标题", "summary": "第三章概述"}}
+]}}
 
 【JSON格式严格要求】
-1. 每个分隔符块内必须是合法的JSON对象
+1. 只输出 JSON 对象，对象外不要有任何文字，不要用```json```包裹
 2. 字符串值中的换行必须使用 \\n 转义，不能出现未转义的控制字符
 3. 不要有尾随逗号
-4. 不要用```json```包裹，直接输出'''
+4. 确保所有花括号、方括号、双引号正确配对和闭合'''
 
-CHAPTER_OUTLINE_USER_PROMPT = '''请根据以下卷大纲，规划该卷的所有章节标题和概述：
+CHAPTER_OUTLINE_USER_PROMPT = '''请根据以下卷大纲，规划指定范围内的章节标题和概述：
 
 卷号：{volume_number}
 卷标题：{volume_title}
 卷摘要：{volume_summary}
 {chapter_count_section}
 
-卷大纲：
+{volume_constraints}卷大纲：
 {volume_outline}
 
 {chapter_count_requirement}
@@ -93,103 +46,24 @@ CHAPTER_OUTLINE_USER_PROMPT = '''请根据以下卷大纲，规划该卷的所�
 {gap_instruction}
 生成要求：
 1. {chapter_count_rule}
-2. 章节概述应详细体现卷大纲中的情节走向
+2. 章节概述应详细体现卷大纲中的情节走向，并与世界观设定、项目大纲保持一致
 3. 章节之间情节衔接自然，节奏合理
 4. 注意情节的起承转合，合理安排高潮和过渡
 
-请使用分隔符格式输出，每章格式如下：
-════CONTENT_START════
-{{"chapter_number": 1, "title": "章节标题", "summary": "章节概述"}}
-════CONTENT_END════
+请输出 JSON 对象，格式如下（示例只示意结构，chapters 的元素个数必须等于要求的章节数）：
+{{"chapters": [
+  {{"chapter_number": 1, "title": "第一章标题", "summary": "第一章概述"}},
+  {{"chapter_number": 2, "title": "第二章标题", "summary": "第二章概述"}},
+  {{"chapter_number": 3, "title": "第三章标题", "summary": "第三章概述"}}
+]}}
 
 【重要】
-- 每个分隔符块内是独立的JSON对象，不要合并成数组
+- 只输出对象本身，对象外不要有任何文字
+- chapters 数组按 chapter_number 升序排列
+- chapters 的元素个数必须等于要求的章节数，不能只输出 1 章
+- 每章 summary 必须是完整段落，不得中途截断
 - 不要有尾随逗号
-- 确保每个JSON对象格式完全合法'''
-
-
-# ========== 阶段2：生成章节正文 ==========
-
-CHAPTER_CONTENT_GEN_SYSTEM_PROMPT = '''你是一位专业的小说创作家，擅长根据章节概述创作精彩的小说正文。
-
-【世界观设定】
-{worldview}
-
-【人物设定】
-{characters}
-
-【补充上下文】
-{extra_context}
-
-【输出格式】
-直接输出章节正文内容，不要使用JSON格式，不要添加章节标题或序号。'''
-
-CHAPTER_CONTENT_GEN_USER_PROMPT = '''请根据以下信息创作章节正文：
-
-卷标题：{volume_title}
-卷摘要：{volume_summary}
-
-卷大纲：
-{volume_outline}
-
-当前章节：
-章节号：{chapter_number}
-章节标题：{chapter_title}
-章节概述：{chapter_summary}
-
-上一章衔接：
-{prev_chapter_tail}
-
-下一章预告：
-{next_chapter_summary}
-
-创作要求：
-1. 严格按照章节概述展开情节，不要偏离概述中的核心事件
-2. 内容充实，细节丰富，字数2000-4000字
-3. 人物性格鲜明，对话生动自然
-4. 场景描写具体，氛围营造到位
-5. 情节推进合理，节奏张弛有度
-6. 与前后章节自然衔接
-
-请直接输出章节正文：'''
-
-
-# ========== 章节内容生成（单章内容生成） ==========
-
-CHAPTER_CONTENT_SYSTEM_PROMPT = '''你是一位专业的小说创作家，擅长写精彩的小说章节。
-
-【世界观设定】
-{worldview}
-
-【人物设定】
-{characters}
-
-【补充上下文】
-{extra_context}'''
-
-CHAPTER_CONTENT_USER_PROMPT = '''请根据以下信息，生成章节内容：
-
-卷标题：{volume_title}
-卷摘要：{volume_summary}
-
-卷大纲：
-{volume_outline}
-
-当前章节信息：
-章节号：{chapter_number}
-章节标题：{chapter_title}
-章节摘要：{chapter_summary}
-
-{reference_context}
-
-请生成这一章节的完整内容，要求：
-1. 内容充实，细节丰富
-2. 人物性格鲜明
-3. 情节推进合理
-4. 文笔流畅自然
-5. 字数建议2000-4000字
-
-请直接输出章节内容，不需要其他格式。'''
+- 确保每个 JSON 对象格式完全合法'''
 
 
 # ========== 章节拆分 ==========
@@ -197,16 +71,16 @@ CHAPTER_CONTENT_USER_PROMPT = '''请根据以下信息，生成章节内容：
 CHAPTER_SPLIT_SYSTEM_PROMPT = '''你是一位专业的小说编辑，擅长合理地拆分过长的章节。
 
 【输出格式】
-使用分隔符格式输出拆分后的两个章节，每章格式如下：
-══CONTENT_START════
-{{"chapter_number": {chapter_number}, "title": "第一部分标题", "content": "第一部分内容"}}
-════CONTENT_END════
-══CONTENT_START════
-{{"chapter_number": {next_chapter_number}, "title": "第二部分标题", "content": "第二部分内容"}}
-════CONTENT_END════
+只输出一个 JSON 对象，`chapters` 数组包含拆分后的两个章节：
+{{
+  "chapters": [
+    {{"chapter_number": {chapter_number}, "title": "第一部分标题", "content": "第一部分内容"}},
+    {{"chapter_number": {next_chapter_number}, "title": "第二部分标题", "content": "第二部分内容"}}
+  ]
+}}
 
 【JSON格式严格要求】
-1. 每个分隔符块内必须是合法的JSON对象，不要用```json```包裹
+1. 只输出 JSON 对象，对象外不要有任何文字，不要用```json```包裹
 2. 字符串值中的换行必须使用 \\n 转义，不能出现未转义的真实换行
 3. 字符串值中的双引号必须使用 \\" 转义
 4. 不要有尾随逗号
@@ -233,13 +107,13 @@ CHAPTER_SPLIT_USER_PROMPT = '''请将以下章节内容拆分为两个独立的�
 4. 两个章节都要有完整的情节单元
 5. 保持风格一致和情节连贯
 
-请使用分隔符格式输出，每章格式如下：
-══CONTENT_START════
-{{"chapter_number": {chapter_number}, "title": "第一部分标题", "content": "第一部分内容"}}
-════CONTENT_END════
-══CONTENT_START════
-{{"chapter_number": {next_chapter_number}, "title": "第二部分标题", "content": "第二部分内容"}}
-════CONTENT_END════'''
+请输出 JSON 对象，格式如下：
+{{
+  "chapters": [
+    {{"chapter_number": {chapter_number}, "title": "第一部分标题", "content": "第一部分内容"}},
+    {{"chapter_number": {next_chapter_number}, "title": "第二部分标题", "content": "第二部分内容"}}
+  ]
+}}'''
 
 # 章节按情节拆分
 CHAPTER_SPLIT_BY_PLOT_USER_PROMPT = '''请将以下章节内容按情节/场景边界拆分为两个独立的章节：
@@ -263,20 +137,62 @@ CHAPTER_SPLIT_BY_PLOT_USER_PROMPT = '''请将以下章节内容按情节/场景�
 4. 两个章节都要有完整的情节单元
 5. 保持风格一致和情节连贯
 
-请使用分隔符格式输出，每章格式如下：
-══CONTENT_START════
-{{"chapter_number": {chapter_number}, "title": "第一部分标题", "content": "第一部分内容"}}
-════CONTENT_END════
-══CONTENT_START════
-{{"chapter_number": {next_chapter_number}, "title": "第二部分标题", "content": "第二部分内容"}}
-════CONTENT_END════'''
+请输出 JSON 对象，格式如下：
+{{
+  "chapters": [
+    {{"chapter_number": {chapter_number}, "title": "第一部分标题", "content": "第一部分内容"}},
+    {{"chapter_number": {next_chapter_number}, "title": "第二部分标题", "content": "第二部分内容"}}
+  ]
+}}'''
 
 
-# ========== 章节校验 ==========
+# ========== 单章审核（问题 + 评分合并为一次调用） ==========
 
-CHAPTER_VERIFY_SYSTEM_PROMPT = '''你是一位专业的小说审核编辑，擅长校验小说内容的连贯性和逻辑性。'''
+CHAPTER_AUDIT_SYSTEM_PROMPT = '''你是一位专业的小说审核编辑，一次完成「问题诊断」与「多维度评分」两件事。请严格按照JSON格式返回。
 
-CHAPTER_VERIFY_USER_PROMPT = '''请对以下章节进行审核校验：
+【评分维度 - 每维 0-100 分】
+- continuity（连贯性）：与上一章的情节、时间、地点、细节等衔接是否流畅，有无突兀跳跃
+- logic（逻辑性）：章节内部的因果逻辑是否合理，行为是否符合常识、铺垫是否充分
+- character（人设一致性）：角色的性格、动机、能力、关系是否与既有设定一致，有无OOC
+- plot（情节质量）：情节推进节奏是否合理（不拖沓不仓促），关键转折是否自然
+- writing（文笔质量）：语言表达是否流畅优美，描写是否生动，有无明显AI味
+
+【扣分原因 deduction】
+每个维度若未给满分，必须写清「为什么扣分」（具体到某处情节或某句话），而不是「怎么改」。
+
+【问题清单 issues】
+在评分的同时，列出发现的具体问题（发现多少列多少，同一维度可有多条）：
+- type：continuity | logic | character | plot | writing | consistency
+- severity：high（硬伤，必须修）| medium | low
+- description：具体是什么地方不对劲、为什么不对劲，尽量引用原文片段帮助定位
+- suggestion：可操作的修改方案，不要泛泛而谈
+- original_text：原文中相关的片段（尽量简短）
+
+【注意事项】
+- 不要按维度机械各出一条问题，存在才输出，不存在就跳过
+- 如果通篇检查后确实未发现问题，issues 输出空数组 []
+- average 为五个维度分数的算术平均（保留一位小数）
+- low_dimensions 列出低于 70 分的维度名
+
+【输出格式 - 严格JSON】
+只输出一个 JSON 对象，不要输出任何其他内容：
+{{
+  "scores": {{
+    "continuity": {{"score": 82, "deduction": "上章末尾在城外，本章开头已在城主府内，缺少移动过程"}},
+    "logic": {{"score": 90, "deduction": ""}},
+    "character": {{"score": 68, "deduction": "林昭面对背叛时的冷静反应，与其「冲动易怒」的既有设定矛盾"}},
+    "plot": {{"score": 85, "deduction": ""}},
+    "writing": {{"score": 88, "deduction": ""}}
+  }},
+  "average": 82.6,
+  "low_dimensions": ["character"],
+  "issues": [
+    {{"type": "character", "severity": "high", "description": "具体问题描述",
+     "suggestion": "具体修改建议", "original_text": "原文片段"}}
+  ]
+}}'''
+
+CHAPTER_AUDIT_USER_PROMPT = '''请对以下章节进行审核与评分：
 
 卷标题：{volume_title}
 卷摘要：{volume_summary}
@@ -284,8 +200,13 @@ CHAPTER_VERIFY_USER_PROMPT = '''请对以下章节进行审核校验：
 卷大纲：
 {volume_outline}
 
-上一章内容：
+上一章末尾：
 {prev_chapter_content}
+
+下一章概述：
+{next_chapter_summary}
+
+{related_characters}
 
 当前章节：
 章节号：{chapter_number}
@@ -293,33 +214,7 @@ CHAPTER_VERIFY_USER_PROMPT = '''请对以下章节进行审核校验：
 章节内容：
 {chapter_content}
 
-【职责】
-全面检查章节是否存在以下类型问题，发现多少就列多少，同一方面可以有多个问题：
-
-continuity（连贯性问题）：与上一章的情节、时间、地点、细节等衔接不良或突兀
-logic（逻辑问题）：章节内部的因果逻辑有漏洞、行为不符合常识或铺垫不足
-character（人物设定问题）：角色的性格、动机、能力、关系与之前的设定矛盾
-plot（情节问题）：情节推进过于仓促/拖沓、关键转折缺乏合理性
-consistency（一致性问题）：与卷大纲、卷摘要的核心设定相冲突
-
-【注意事项】
-- 不要按"5个方面"机械各出一条，存在才输出，不存在就跳过
-- 每个问题对应一段正文中具体的缺陷位置，尽量引用原文片段帮助定位
-- description 描述具体是什么地方不对劲、为什么不对劲
-- suggestion 给出可操作的修改方案，不要泛泛而谈
-- 如果通篇检查后确实未发现以上任何类型的问题，输出一条 type=pass
-
-【输出格式】
-只输出 JSON，不要输出开场白。每条用 ════ITEM_START════ 和 ════ITEM_END════ 包裹。
-
-════ITEM_START════
-{{"type": "问题类型", "description": "具体问题描述", "suggestion": "具体修改建议"}}
-════ITEM_END════
-
-未发现问题时：
-════ITEM_START════
-{{"type": "pass", "description": "章节内容整体合格，未发现逻辑矛盾或连贯性问题。", "suggestion": "无"}}
-════ITEM_END════'''
+请按JSON格式返回审核结果（问题清单 + 五维评分 + 扣分原因）。'''
 
 CHAPTER_VERIFY_FIX_SYSTEM_PROMPT = '''你是一位专业的小说编辑，根据校验发现的问题和用户的意见，对章节内容进行针对性修改。'''
 
@@ -338,35 +233,6 @@ CHAPTER_VERIFY_FIX_USER_PROMPT = '''请根据以下校验问题，对章节内�
 {issues_text}
 
 请直接输出修改后的完整章节内容（只输出正文，不要输出标题或其他说明文字）。'''
-
-
-# ========== 章节概要优化 ==========
-
-CHAPTER_OPTIMIZE_SYSTEM_PROMPT = '''你是一位专业的小说章节设计助手，请严格按照JSON格式返回。'''
-
-CHAPTER_OPTIMIZE_USER_PROMPT = '''以下是当前的章节概要：
-
-{current_chapters}
-
-卷信息：
-卷标题：{volume_title}
-卷摘要：{volume_summary}
-
-用户的调整意见：
-{user_feedback}
-
-请根据用户的意见，优化和调整章节概要。
-
-请以 JSON 格式返回，格式如下：
-{{
-  "chapters": [
-    {{
-      "chapter_number": 1,
-      "title": "第一章标题",
-      "summary": "第一章摘要"
-    }}
-  ]
-}}'''
 
 
 # ========== 章节对话写作 ==========
@@ -430,9 +296,9 @@ CHAPTER_CHAT_WRITE_USER_PROMPT = '''卷标题：{volume_title}
 - 确保JSON格式完全合法，所有换行转义为\\n，双引号转义为\\"'''
 
 
-# ========== 阶段2（优化版）：批次生成章节正文（System=基石可缓存 + User=动态上下文） ==========
+# ========== 阶段2：逐章生成章节正文（System=基石可缓存 + User=动态上下文） ==========
 
-CHAPTER_BATCH_CONTENT_SYSTEM_PROMPT = '''你是一位专业的小说创作家，擅长根据卷大纲和章节概述创作精彩的小说正文。
+CHAPTER_CONTENT_SYSTEM_PROMPT = '''你是一位专业的小说创作家，擅长根据卷大纲和章节概述创作精彩的小说正文。
 
 【世界观设定】
 {worldview}
@@ -444,81 +310,28 @@ CHAPTER_BATCH_CONTENT_SYSTEM_PROMPT = '''你是一位专业的小说创作家，
 {volume_outline}
 
 【输出格式 - 严格遵守】
-使用分隔符格式输出每章正文，每章格式如下：
-════CONTENT_START════
-{{"chapter_number": 1, "content": "章节正文"}}
-════CONTENT_END════
-
-【JSON格式严格要求】
-1. 每个分隔符块内必须是合法的JSON对象
-2. 字符串值中的换行必须使用 \\n 转义，制表符必须使用 \\t 转义
-3. 字符串值中的双引号必须使用 \\" 转义
-4. 不要在JSON中使用注释，不要有尾随逗号
-5. content字段中的段落换行使用 \\n\\n 表示
-6. 不要用```json```包裹，直接输出
+直接输出章节正文纯文本，不要使用 JSON，不要输出章节标题或序号，不要用```包裹。
 
 【创作要求】
 - 严格按照卷大纲和章节概述展开情节
 - 人物性格鲜明，对话生动自然
 - 场景描写具体，氛围营造到位
 - 情节推进合理，节奏张弛有度
-- 每章至少{min_words_per_chapter}字'''
+- 本章至少{min_words_per_chapter}字'''
 
-CHAPTER_BATCH_CONTENT_USER_PROMPT = '''请根据以下上下文，生成本批次章节正文：
-
-卷号：{volume_number}
-卷标题：{volume_title}
-卷摘要：{volume_summary}
-
-【本批次章节概述】
-{batch_chapters}
-
-【上一批次章节摘要（保持风格和情节连续性）】
-{prev_batch_context}
-
-【已生成的前几章内容末尾】
-{prev_chapters_context}
-
-【后续章节概述】
-{next_chapters_context}
-
-【角色当前动态状态】
-{character_dynamic_states}
-
-【角色轨迹】
-{character_trajectories}
-
-【角色关系网络】
-{relationship_subgraph}
-
-【故事时间线】
-{timeline_context}
-
-【重要地点及最近事件】
-{location_context}
-
-【相关历史片段】
-{relevant_history}
-
-【重要】
-- 按章节顺序逐个输出，不要打乱顺序
-- 每个章节的content必须是完整的正文
-- 注意章节间的自然衔接
-- 所有换行符必须转义为\\n
-- 确保每个JSON对象格式完全合法'''
-
-# ========== 单章正文生成（与批量 prompt 风格一致但仅输出一章） ==========
-CHAPTER_SINGLE_CONTENT_USER_PROMPT = '''请根据以下上下文，撰写第{chapter_number}章的完整小说正文：
+CHAPTER_CONTENT_USER_PROMPT = '''请根据以下上下文，撰写第{chapter_number}章的完整小说正文：
 
 卷号：{volume_number}
 卷标题：{volume_title}
 卷摘要：{volume_summary}
 
 【本章概述】
-{batch_chapters}
+章节号：{chapter_number}
+章节标题：{chapter_title}
+章节概述：{chapter_summary}
 
-【上一批次章节摘要（保持风格和情节连续性）】
-{prev_batch_context}
+【上一章衔接】
+{prev_chapter_tail}
 
 【已生成的前几章内容末尾】
 {prev_chapters_context}
@@ -546,69 +359,18 @@ CHAPTER_SINGLE_CONTENT_USER_PROMPT = '''请根据以下上下文，撰写第{cha
 
 【重要】
 - 仅输出第{chapter_number}章正文，不要输出其他章节
-- 直接输出小说正文纯文本，不要JSON包装
+- 直接输出小说正文纯文本，不要JSON包装，不要markdown格式
 - 不要提及章节标题或章节号
-- 正文直接从场景描写、对话或叙述开始'''
+- 正文直接从场景描写、对话或叙述开始
+- 注意与上一章末尾的自然衔接'''
 
-
-# ========== 多维度评分 ==========
-
-CHAPTER_SCORING_SYSTEM_PROMPT = '''你是一位专业的小说审稿人，擅长从多个维度评估章节质量。请严格按照JSON格式返回评分结果。
-
-【评分维度】
-- continuity（连续性，0-20分）：与相邻章节的情节、时间、细节衔接是否流畅
-- logic（逻辑性，0-20分）：章节内部的因果逻辑是否合理，行为是否符合常识
-- character（人设一致性，0-20分）：角色性格、动机、能力是否与设定一致，是否有人设崩塌
-- plot（情节质量，0-20分）：情节推进节奏是否合理，转折是否自然
-- writing（文笔质量，0-20分）：语言表达是否流畅优美，描写是否生动
-
-【输出格式 - 严格JSON】
-{{
-  "scores": {{
-    "continuity": 16,
-    "logic": 17,
-    "character": 15,
-    "plot": 18,
-    "writing": 16
-  }},
-  "average": 16.4,
-  "overall_comment": "整体评价（1-2句话）",
-  "low_dimensions": ["continuity", "character"],
-  "suggestions": {{
-    "continuity": "具体改进方向",
-    "character": "具体改进方向"
-  }}
-}}
-
-【重要】只输出JSON，不要输出任何其他内容。'''
-
-CHAPTER_SCORING_USER_PROMPT = '''请对以下章节内容进行多维度评分：
-
-卷标题：{volume_title}
-卷摘要：{volume_summary}
-
-当前章节：
-章节号：{chapter_number}
-章节标题：{chapter_title}
-章节内容：
-{chapter_content}
-
-上一章末尾：
-{prev_chapter_tail}
-
-下一章概述：
-{next_chapter_summary}
-
-{related_characters}
-
-请从连续性、逻辑性、人设一致性、情节质量、文笔质量五个维度进行评分。'''
 
 # ========== 角色动态状态提取 ==========
 
 CHARACTER_STATE_EXTRACT_SYSTEM_PROMPT = '''你是一位专业的小说剧情分析师，擅长从章节内容中提取角色状态变化、发现新角色、提取剧情事件。请严格按照JSON格式返回，一次调用输出四类结果。
 
 ### 一、角色状态更新（state_updates）
-提取已有角色在本章中的动态状态变化：
+提取已有角色在本章中的动态状态变化。每个角色的 updates 必须包含以下全部 9 个维度：
 - current_location: 角色当前所在的地点
 - power_level: 角色当前的实力/等级
 - faction: 角色当前所属势力
@@ -617,24 +379,25 @@ CHARACTER_STATE_EXTRACT_SYSTEM_PROMPT = '''你是一位专业的小说剧情分�
 - physical_state: 角色的身体/健康状态
 - relationship_changes: 人际关系变化
 - ability_progress: 能力/技能进展
-- key_events: 本章发生的对该角色有重大影响的事件
+- key_events: 本章发生的对该角色有重大影响的事件（字符串数组）
 
-只提取确实在本章有变化的维度，无变化的不包含。
+【重要】这 9 个维度全部必填，不得省略：某维度在本章无变化时，字符串维度填空字符串 ""，key_events 填空数组 []。
 
 ### 二、新角色发现（new_characters）
 检测剧情中是否出现了已有角色列表之外的新角色。如果发现新角色，自动推断其基础设定：
 {character_output_schema}
-新发现的角色 role_type 默认为「配角」，并添加 summary 字段说明其在本章中的出场情况。
+新发现的角色 role_type 默认为「配角」，age 未知填 0，并添加 summary 字段说明其在本章中的出场情况。上述字段全部必填，不得省略。
 
 ### 三、剧情事件提取（timeline_events）
 提取本章中发生的重要剧情事件：
 {timeline_event_output_schema}
+上述字段全部必填，不得省略。
 
 ### 四、当前故事时间（current_story_time）
-推断本章结束时的故事时间点，格式：{{"year": 数字, "month": 数字}}。如果无法推断，返回 null。
+推断本章结束时的故事时间点，必须输出对象 {{"year": 数字, "month": 数字}}。如果无法推断，year 与 month 均填 0（不得输出 null）。
 
 ### 输出格式 - 严格JSON
-仅输出一个 JSON 对象，不要输出任何其他内容：
+仅输出一个 JSON 对象，不要输出任何其他内容，四个顶层字段全部必填：
 {{
   "state_updates": [
     {{
@@ -642,17 +405,50 @@ CHARACTER_STATE_EXTRACT_SYSTEM_PROMPT = '''你是一位专业的小说剧情分�
       "updates": {{
         "current_location": "地点",
         "power_level": "实力等级",
+        "faction": "所属势力",
+        "identity": "身份称号",
         "emotional_state": "情绪状态",
+        "physical_state": "身体状态",
+        "relationship_changes": "关系变化说明",
+        "ability_progress": "能力进展",
         "key_events": ["事件1"]
       }}
     }}
   ],
-  "new_characters": [],
-  "timeline_events": [],
+  "new_characters": [
+    {{
+      "name": "新角色名",
+      "role_type": "配角",
+      "gender": "男",
+      "age": 0,
+      "identity": "身份",
+      "faction": "所属势力",
+      "tagline": "一句话人物签名",
+      "content": "Markdown 格式的角色详细设定",
+      "relationships": [
+        {{"targetName": "对方角色名", "relationshipType": "朋友", "description": "关系细节说明"}}
+      ],
+      "summary": "该角色在本章中的出场情况"
+    }}
+  ],
+  "timeline_events": [
+    {{
+      "title": "事件标题",
+      "description": "事件描述",
+      "location": "发生地点",
+      "characters": ["涉及角色名"],
+      "event_type": "main",
+      "start_year": 0,
+      "start_month": 0,
+      "end_year": 0,
+      "end_month": 0,
+      "is_time_estimated": false
+    }}
+  ],
   "current_story_time": {{"year": 5, "month": 3}}
 }}
 
-各项为空时用空数组 [] 或 null，不要省略字段。'''
+数组无内容时用空数组 []；state_updates 中无变化的维度用 ""（字符串）或 []（key_events）占位；current_story_time 无法推断时 year=0、month=0。不要省略任何字段。'''
 
 CHARACTER_STATE_EXTRACT_USER_PROMPT = '''请从以下章节内容中进行合并提取（状态更新 + 新角色发现 + 剧情事件 + 故事时间）：
 
@@ -663,70 +459,6 @@ CHARACTER_STATE_EXTRACT_USER_PROMPT = '''请从以下章节内容中进行合并
 {chapter_content}
 
 请按上述JSON格式一次性输出四类提取结果。'''
-
-# ========== 概述微调 ==========
-
-CHAPTER_OUTLINE_ADJUST_SYSTEM_PROMPT = '''你是一位专业的小说章节设计助手，请在保持核心情节节点不变的前提下，对后续章节概述进行微调。
-
-【硬约束 - 绝不允许】
-1. 不得修改任何章节的章节号
-2. 不得删除或合并卷大纲中已规划的核心情节事件
-3. 不得新增超出卷大纲范围的重大情节
-4. 不得改变卷大纲已确定的阶段性结局
-
-【允许的微调】
-1. 过渡性情节的细化（如何在两个核心事件之间过渡）
-2. 人物心理描写的侧重点调整
-3. 次要细节的添加（环境描写、对话节奏等）
-4. 前后衔接的自然化处理
-
-【输出格式 - 严格JSON】
-{{
-  "adjusted_chapters": [
-    {{"chapter_number": N, "adjusted_summary": "微调后的概述（200-400字）"}}
-  ]
-}}
-
-【重要】只输出JSON，只包含被微调的章节（不强制所有章节都微调）。'''
-
-CHAPTER_OUTLINE_ADJUST_USER_PROMPT = '''请根据已完成的上一批次章节内容，对后续尚未生成的章节概述进行微调：
-
-卷标题：{volume_title}
-卷摘要：{volume_summary}
-
-已完成章节摘要：
-{completed_summaries}
-
-待生成章节概述：
-{pending_summaries}
-
-请只微调那些需要根据已完成内容调整衔接的章节概述，保持核心情节节点不变。'''
-
-# ========== 单章摘要 ==========
-
-CHAPTER_SINGLE_SUMMARY_USER_PROMPT = '''请根据以下卷大纲，生成第{chapter_number}章的概要：
-
-卷号：{volume_number}
-卷标题：{volume_title}
-卷摘要：{volume_summary}
-
-卷大纲：
-{volume_outline}
-
-{prev_chapters_context}
-
-请生成第{chapter_number}章的概要，要求：
-1. 章节标题简洁有力
-2. 章节摘要详细描述该章节的情节走向和关键事件
-3. 与前面章节的情节自然衔接
-4. 体现卷大纲中的情节推进
-
-请以 JSON 格式返回，格式如下：
-{{
-  "chapter_number": {chapter_number},
-  "title": "章节标题",
-  "summary": "章节摘要"
-}}'''
 
 # ========== 读者模式审阅 ==========
 
@@ -886,13 +618,15 @@ CHAPTER_BATCH_FIX_SYSTEM_PROMPT = '''你是一位资深的小说编辑，根据�
 如果某章无需修改，不放入chapters数组。
 只输出JSON，不要任何其他内容。
 
-[
-  {{
-    "chapter_number": 12,
-    "title": "修改后的标题（如未修改则保持原标题）",
-    "content": "修改后的完整章节正文"
-  }}
-]'''
+{{
+  "chapters": [
+    {{
+      "chapter_number": 12,
+      "title": "修改后的标题（如未修改则保持原标题）",
+      "content": "修改后的完整章节正文"
+    }}
+  ]
+}}'''
 
 CHAPTER_BATCH_FIX_USER_PROMPT = '''请根据以下校验问题和用户意见，对相关章节进行修改。
 

@@ -1,26 +1,23 @@
 django==5.2.13
 djangorestframework>=3.16.0
 djangorestframework-simplejwt>=5.3.0
-langchain>=1.2.15
+# langchain>=1.2.15   # 元包，全仓无 import；保留观察，确认无碍后再删
 langchain-core>=0.4.1
 langchain-openai>=1.1.12
-langchain-classic>=0.4.1
-langchain-community>=0.4.1
-langchain-experimental>=0.0.35
+langchain-anthropic>=1.0.0
+tenacity>=9.0.0
 python-dotenv>=1.2.2
 django-redis==6.0.0
 loguru==0.7.3
 django-cors-headers==4.9.0
-shortuuid==1.0.13
 cryptography==48.0.0
-pytz==2026.2
-sentence-transformers>=3.0.0
+requests>=2.32.0
 gunicorn>=23.0.0
-uvicorn>=0.30.0
-uvicorn-worker>=0.3.0
 # ============ PostgreSQL + pgvector ============
 psycopg[binary]>=3.2.0
 pgvector>=0.3.0
 django-celery-results>=2.5.1
 django-celery-beat>=2.7.0
 celery>=5.4.0
+# ============ 测试 ============
+coverage>=7.16.0

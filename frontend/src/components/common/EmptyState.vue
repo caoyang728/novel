@@ -1,9 +1,14 @@
 <template>
   <div class="empty-state">
-    <el-icon class="empty-icon" :size="48">
+    <el-icon
+      class="empty-icon"
+      :size="48"
+    >
       <component :is="icon" />
     </el-icon>
-    <p class="empty-text">{{ text }}</p>
+    <p class="empty-text">
+      {{ text }}
+    </p>
     <slot />
   </div>
 </template>

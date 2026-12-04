@@ -54,30 +54,21 @@ TIMELINE_GENERATION_PROMPT = '''你是一位专业的小说时间线规划师，
 7. 时间线应涵盖从世界观古代到未来的完整跨度
 
 输出格式要求（重要）：
-1. 只输出分隔符包裹的 JSON 内容，不要输出任何开场白、介绍、解释或结束语
+1. 只输出一个包含 "events" 字段的 JSON 对象，不要输出任何开场白、介绍、解释或结束语
 2. JSON 必须使用标准英文双引号（"），禁止使用中文引号（" "）或其它特殊引号
-3. 每一项用 ════ITEM_START════ 和 ════ITEM_END════ 包裹
-4. 所有项输出完毕后直接结束，不要输出"已为您生成"之类的总结
+3. "events" 的值是一个数组，数组中的每个元素为一个时间线事件对象，字段为：era_unit、start_year、start_month、end_year、end_month、title、content
+4. 所有事件输出完毕后直接结束，不要输出"已为您生成"之类的总结
 5. 字符串值中禁止使用未转义的双引号，如需引号请用单引号
 
 格式示例：
-════ITEM_START════
-{{"era_unit": "纪元", "start_year": 1, "start_month": 0, "end_year": 100, "end_month": 0, "title": "创世纪元", "content": "世界初诞生的混沌时期，诸神创造大陆与初代种族。万物遵循原始法则运转，智慧文明尚未萌芽。"}}
-════ITEM_END════
+{{
+  "events": [
+    {{"era_unit": "纪元", "start_year": 1, "start_month": 0, "end_year": 100, "end_month": 0, "title": "创世纪元", "content": "世界初诞生的混沌时期，诸神创造大陆与初代种族。万物遵循原始法则运转，智慧文明尚未萌芽。"}},
+    {{"era_unit": "纪元", "start_year": 101, "start_month": 0, "end_year": 300, "end_month": 0, "title": "诸神之战", "content": "诸神因信仰与领地爆发全面战争，世界格局剧变。部分神陨落，种族被迫迁徙，旧秩序崩塌。"}}
+  ]
+}}
 
-════ITEM_START════
-{{"era_unit": "纪元", "start_year": 101, "start_month": 0, "end_year": 300, "end_month": 0, "title": "诸神之战", "content": "诸神因信仰与领地爆发全面战争，世界格局剧变。部分神陨落，种族被迫迁徙，旧秩序崩塌。"}}
-════ITEM_END════
-
-如果有需要确认的问题，请使用以下格式（可放在最后）：
-════QUESTION_START════
-这是引导问题内容
-选项：
-- 选项1
-- 选项2
-════QUESTION_END════
-
-再次强调：不要输出任何介绍文字、说明文字或总结文字，只输出上述格式的内容。'''
+再次强调：不要输出任何介绍文字、说明文字或总结文字，只输出上述 JSON 对象。'''
 
 
 TIMELINE_INCREMENTAL_PROMPT_BAK = '''
@@ -170,25 +161,16 @@ TIMELINE_INCREMENTAL_PROMPT = '''
 - delete：删除已有事件
 
 输出格式：
-仅输出以下格式的内容，用 ════ITEM_START════ / ════ITEM_END════ 包裹，禁止输出任何其他文字。JSON 使用英文双引号。
+仅输出一个包含 "items" 字段的 JSON 对象，禁止输出任何其他文字。JSON 使用英文双引号。
 字符串值中禁止使用未转义的双引号，如需引号请用单引号。
 
-add / modify：
-════ITEM_START════
-{{"operation": "add|modify", "match_title": "原事件标题（modify 必填）", "era_unit": "纪年单位", "start_year": 起始年份, "start_month": 起始月份, "end_year": 结束年份, "end_month": 结束月份, "title": "事件标题", "content": "事件内容"}}
-════ITEM_END════
+"items" 的值是一个数组，数组元素为操作对象，**所有元素都必须输出全部字段**（即使某个字段不需要也必须给出）：
+- add / modify：
+  {{"operation": "add|modify", "match_title": "原事件标题（add 填空字符串 ''，modify 必填）", "era_unit": "纪年单位", "start_year": 起始年份, "start_month": 起始月份, "end_year": 结束年份, "end_month": 结束月份, "title": "事件标题", "content": "事件内容"}}
+- delete：
+  {{"operation": "delete", "match_title": "原事件标题", "era_unit": "", "start_year": 0, "start_month": 0, "end_year": 0, "end_month": 0, "title": "", "content": ""}}
 
-delete：
-════ITEM_START════
-{{"operation": "delete", "match_title": "原事件标题"}}
-════ITEM_END════
-
-信息不足无法处理时：
-════QUESTION_START════
-问题内容
-选项
-════QUESTION_END════
-'''
+信息不足无法处理时，输出 `{{"items": []}}`。'''
 
 TIMELINE_MERGE_PROMPT = '''请将以下多个时间线事件合并为一个事件，自动生成合并后的标题和描述。
 
@@ -354,20 +336,24 @@ TIMELINE_CHECK_PROMPT = '''
 - 你的任务是检查问题，不是优化表达，不要对没有问题的部分提出优化建议
 
 【输出格式】
-只输出 JSON，不要输出任何开场白、解释或结束语。每条问题用 ════ITEM_START════ 和 ════ITEM_END════ 包裹。
+只输出一个包含 "issues" 字段的 JSON 对象，不要输出任何开场白、解释或结束语。"issues" 的值是问题数组。
 
 发现问题：
-════ITEM_START════
-{{"type": "unreasonable|conflict|contradiction|duplicate", "events": [{{"id": 事件ID1, "title": "事件标题1"}}, {{"id": 事件ID2, "title": "事件标题2"}}], "description": "问题描述"}}
-════ITEM_END════
+{{
+  "issues": [
+    {{"type": "unreasonable|conflict|contradiction|duplicate", "events": [{{"id": 事件ID1, "title": "事件标题1"}}, {{"id": 事件ID2, "title": "事件标题2"}}], "description": "问题描述"}}
+  ]
+}}
 
 - events 中的 id 必须与当前时间线事件列表中的 [ID:数字] 对应，title 为该事件的标题
 - 字符串值中禁止使用未转义的双引号，如需引号请用单引号
 
 没有问题：
-════ITEM_START════
-{{"type": "pass", "events": [], "description": "时间线整体合理，未发现问题。"}}
-════ITEM_END════'''
+{{
+  "issues": [
+    {{"type": "pass", "events": [], "description": "时间线整体合理，未发现问题。"}}
+  ]
+}}'''
 
 
 # ==================== 根据描述生成事件字段 ====================
@@ -460,17 +446,23 @@ TIMELINE_CHECK_OPTIMIZE_PROMPT = '''
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 【输出格式】
-每个调整后的事件用 ════ITEM_START════ 和 ════ITEM_END════ 包裹：
-════ITEM_START════
-{{"match_title": "原事件标题", "title": "调整后的标题", "era_unit": "纪年单位", "start_year": 0, "start_month": 0, "end_year": 0, "end_month": 0, "description": "调整后的描述"}}
-════ITEM_END════
+只输出一个包含 "items" 字段的 JSON 对象，不要输出任何开场白、解释或结束语。"items" 的值是一个数组，每个元素为一个调整后的事件对象，**每个元素都必须输出全部字段**：
+- 不需要合并则以 merge_with 填空字符串 "" 表示。
 
-如果用户要求合并两个事件为一个，则只输出一个 ITEM：
-════ITEM_START════
-{{"match_title": "事件A标题", "merge_with": "事件B标题", "title": "合并后的标题", "era_unit": "纪年单位", "start_year": 0, "start_month": 0, "end_year": 0, "end_month": 0, "description": "合并后的描述"}}
-════ITEM_END════
+{{
+  "items": [
+    {{"match_title": "原事件标题", "title": "调整后的标题", "era_unit": "纪年单位", "start_year": 0, "start_month": 0, "end_year": 0, "end_month": 0, "description": "调整后的描述", "merge_with": ""}}
+  ]
+}}
+
+如果用户要求合并两个事件为一个，则对应元素在 merge_with 填上要合并的目标事件标题：
+{{
+  "items": [
+    {{"match_title": "事件A标题", "merge_with": "事件B标题", "title": "合并后的标题", "era_unit": "纪年单位", "start_year": 0, "start_month": 0, "end_year": 0, "end_month": 0, "description": "合并后的描述"}}
+  ]
+}}
 
 ⚠️ JSON格式约束（违反即失败）：
 1. description字段中禁止使用未转义的双引号，如需引号请用单引号
 2. 所有字符串值必须用双引号包裹，数字值不加引号
-3. 只输出JSON，不要输出任何开场白、解释或结束语'''
+3. 只输出上述 JSON 对象，不要输出任何开场白、解释或结束语'''

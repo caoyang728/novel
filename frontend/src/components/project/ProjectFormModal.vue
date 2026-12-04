@@ -13,10 +13,20 @@
       label-position="top"
       @submit.prevent
     >
-      <el-form-item label="项目名称" prop="title">
-        <el-input v-model="form.title" placeholder="请输入项目名称" maxlength="100" />
+      <el-form-item
+        label="项目名称"
+        prop="title"
+      >
+        <el-input
+          v-model="form.title"
+          placeholder="请输入项目名称"
+          maxlength="100"
+        />
       </el-form-item>
-      <el-form-item label="项目描述" prop="description">
+      <el-form-item
+        label="项目描述"
+        prop="description"
+      >
         <el-input
           v-model="form.description"
           type="textarea"
@@ -25,29 +35,61 @@
           maxlength="500"
         />
       </el-form-item>
-      <el-form-item label="题材类型" prop="genre">
-        <el-select v-model="form.genre" placeholder="选择题材类型" style="width: 100%">
-          <el-option
-            v-for="g in GENRE_OPTIONS"
-            :key="g.value"
-            :label="g.label"
-            :value="g.value"
+      <div class="inline-fields">
+        <el-form-item
+          label="题材类型"
+          prop="genre"
+          class="inline-field"
+        >
+          <el-select
+            v-model="form.genre"
+            placeholder="选择题材类型"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="g in GENRE_OPTIONS"
+              :key="g.value"
+              :label="g.label"
+              :value="g.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item
+          label="每章最低字数"
+          prop="min_words_per_chapter"
+          class="inline-field"
+        >
+          <el-input-number
+            v-model="form.min_words_per_chapter"
+            :min="500"
+            :max="50000"
+            :step="100"
+            controls-position="right"
+            style="width: 100%"
           />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="每章最低字数" prop="min_words_per_chapter">
+        </el-form-item>
+      </div>
+      <el-form-item
+        label="计划小说字数（万字）"
+        prop="planned_words"
+      >
         <el-input-number
-          v-model="form.min_words_per_chapter"
-          :min="100"
+          v-model="form.planned_words"
+          :min="0"
           :max="10000"
-          :step="100"
+          :step="10"
+          controls-position="right"
+          placeholder="0 = 由 LLM 决定"
+          style="width: 100%"
         />
       </el-form-item>
     </el-form>
 
     <template #footer>
       <div class="form-actions">
-        <AppButton @click="handleCancel">取消</AppButton>
+        <AppButton @click="handleCancel">
+          取消
+        </AppButton>
         <AppButton
           variant="accent"
           :loading="submitting"
@@ -94,7 +136,9 @@ const form = reactive({
   title: '',
   description: '',
   genre: 'general',
-  min_words_per_chapter: 1000,
+  min_words_per_chapter: 3000,
+  // 单位「万字」，留空（null）视为 0，即由 LLM 决定全书篇幅；提交时换算为「字」
+  planned_words: null,
 })
 
 const rules = {
@@ -109,7 +153,11 @@ watch(() => props.visible, (val) => {
     form.description = props.project.description || ''
     form.genre = props.project.genre || 'general'
     originalGenre.value = props.project.genre || 'general'
-    form.min_words_per_chapter = props.project.min_words_per_chapter || 1000
+    form.min_words_per_chapter = props.project.min_words_per_chapter || 3000
+    // 后端存「字」，表单用「万字」；为 0 时回显为空
+    form.planned_words = props.project.planned_words
+      ? props.project.planned_words / 10000
+      : null
     nextTick(() => { isInitializingGenre.value = false })
   } else if (val) {
     isEdit.value = false
@@ -118,7 +166,8 @@ watch(() => props.visible, (val) => {
     form.title = ''
     form.description = ''
     form.genre = 'general'
-    form.min_words_per_chapter = 1000
+    form.min_words_per_chapter = 3000
+    form.planned_words = null
     nextTick(() => { isInitializingGenre.value = false })
   }
 })
@@ -144,7 +193,12 @@ function handleCancel() {
 async function handleSubmit() {
   try {
     await formRef.value?.validate()
-    emit('submit', { ...form, isEdit: isEdit.value })
+    emit('submit', {
+      ...form,
+      // 表单用「万字」，接口与存储统一用「字」；留空 / 0 表示由 LLM 决定篇幅
+      planned_words: form.planned_words ? Math.round(form.planned_words * 10000) : 0,
+      isEdit: isEdit.value,
+    })
   } catch {
     // validation failed
   }
@@ -156,5 +210,15 @@ async function handleSubmit() {
   display: flex;
   justify-content: flex-end;
   gap: 12px;
+}
+
+.inline-fields {
+  display: flex;
+  gap: 16px;
+
+  .inline-field {
+    flex: 1;
+    min-width: 0;
+  }
 }
 </style>

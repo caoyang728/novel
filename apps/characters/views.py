@@ -1,26 +1,39 @@
 import json
 import re
+import threading
 from django.db import transaction
 from loguru import logger
 from django.shortcuts import get_object_or_404
 from rest_framework.response import Response
 from rest_framework import status
-from langchain_core.prompts import ChatPromptTemplate
 
 from apps.project.base import BaseAPIView
 from apps.project.models import ProjectList
 from apps.characters.models import Character
 from rest_framework.throttling import UserRateThrottle
+from utils.helpers import resolve_outline_worldview
+from apps.volume.models import Volume, VolumeVersion
+from apps.volume.services import VolumeService
+
+
+def _safe_int(value):
+    """把 query / 请求体参数安全转为 int；非法值返回 None（避免脏入参抛异常）"""
+    try:
+        return int(value)
+    except (ValueError, TypeError):
+        return None
 
 
 def _batch_sync_characters_to_graph(project, created_list):
-    """批量创建角色后异步同步图谱"""
+    """批量创建角色后异步同步图谱 + 知识库索引
+
+    只做入参适配（`[{'id': pk}]` → pk 列表），实际同步统一走
+    `sync_characters_bulk`，避免图谱与索引两条触发路径分叉。
+    """
     try:
-        from apps.graph.tasks import sync_character_task
-        for item in created_list:
-            char_id = item.get('id')
-            if char_id:
-                sync_character_task.delay(char_id)
+        pks = [item.get('id') for item in (created_list or []) if item.get('id')]
+        if pks:
+            sync_characters_bulk(pks)
     except Exception:
         pass
 
@@ -38,26 +51,50 @@ class AIGenerationRateThrottle(UserRateThrottle):
     """AI 生成类接口专用限流，比普通接口更严格"""
     scope = 'ai_gen'
 from django.db import close_old_connections
-from agent.llm import get_llm, collect_llm_response, call_llm_with_retry
+from agent.llm_client import ResponseFormat, get_llm_client
+from agent.llm_sse import llm_sse_response
+# 索引显式触发入口：角色内容 / 关系变更后由写入方主动触发重建
+from apps.knowledge.services import (
+    sync_character_index,
+    sync_characters_bulk,
+    sync_characters_delete_bulk,
+)
 from apps.characters.constants import (
+    CONFLICT_UPDATE_FIELDS,
     RELATIONSHIP_REVERSE,
     VALID_RELATIONSHIP_TYPES,
     get_reverse_type,
     normalize_relationship_type,
 )
+from apps.characters.services import (
+    build_existing_characters_block,
+    build_existing_map,
+    extract_characters_sharded,
+    merge_shard_results,
+    parse_shard_output,
+    split_outline_shards,
+)
+from apps.characters.schemas import (
+    CHARACTER_CHECK_SCHEMA,
+    CHARACTER_EXTRACT_SCHEMA,
+    CHARACTER_GENERATE_SCHEMA,
+    CHARACTER_OPTIMIZE_SCHEMA,
+    CHARACTER_POLISH_SCHEMA,
+)
 from apps.characters.prompts import (
-    CHARACTER_GENERATE_SYSTEM_PROMPT,
-    CHARACTER_GENERATE_USER_PROMPT,
-    CHARACTER_POLISH_SYSTEM_PROMPT,
-    CHARACTER_POLISH_USER_PROMPT,
     CHARACTER_CHECK_SYSTEM_PROMPT,
     CHARACTER_CHECK_USER_PROMPT,
-    CHARACTER_OPTIMIZE_SYSTEM_PROMPT,
-    CHARACTER_OPTIMIZE_USER_PROMPT,
     CHARACTER_FROM_OUTLINE_SYSTEM_PROMPT,
     CHARACTER_FROM_OUTLINE_USER_PROMPT,
     CHARACTER_FROM_VOLUME_SYSTEM_PROMPT,
     CHARACTER_FROM_VOLUME_USER_PROMPT,
+    CHARACTER_GENERATE_SYSTEM_PROMPT,
+    CHARACTER_GENERATE_USER_PROMPT,
+    CHARACTER_OPTIMIZE_SYSTEM_PROMPT,
+    CHARACTER_OPTIMIZE_USER_PROMPT,
+    CHARACTER_OUTPUT_SCHEMA,
+    CHARACTER_POLISH_SYSTEM_PROMPT,
+    CHARACTER_POLISH_USER_PROMPT,
     get_genre_guide,
     get_genre_name,
 )
@@ -70,6 +107,47 @@ class BaseCharacterAPIView(BaseAPIView):
     def get_project(self, request, pk):
         """获取项目，如果不存在则抛出404异常（URL 路径参数场景）"""
         return get_object_or_404(ProjectList, pk=pk, user=request.user)
+
+    def _resolve_volume_version(self, project, params, fallback_latest=False):
+        """解析下游数据归属的卷版本（下游数据统一挂卷版本，D3）
+
+        入参优先级：
+        1. `volume_version_id` → 按 id 取（限本项目未软删卷版本）
+        2. `volume_id` → 按卷反查其所属卷版本
+        3. `volume_version` → 按版本号取
+        均解析不到时：`fallback_latest=True` 回退「项目最新未删除卷版本」（创建场景，
+        存量/默认归最新卷版本）；否则返回 None（列表过滤场景，保持原有「全项目」行为，
+        不默认只取最新版本）。项目尚无任何卷版本时同样返回 None，不报错。
+        """
+        if params:
+            vv_id = _safe_int(params.get('volume_version_id'))
+            if vv_id is not None:
+                volume_version = VolumeVersion.objects.filter(
+                    pk=vv_id, project=project, is_deleted=False
+                ).first()
+                if volume_version is not None:
+                    return volume_version
+            volume_id = _safe_int(params.get('volume_id'))
+            if volume_id is not None:
+                volume = Volume.objects.select_related('volume_version').filter(
+                    pk=volume_id, project=project
+                ).first()
+                if volume is not None and volume.volume_version is not None:
+                    return volume.volume_version
+            version = _safe_int(params.get('volume_version'))
+            if version is not None:
+                volume_version = VolumeService.get_volume_version(project, version)
+                if volume_version is not None:
+                    return volume_version
+        if fallback_latest:
+            return VolumeService.get_latest_volume_version(project)
+        return None
+
+    def _volume_version_filter(self, volume_version):
+        """把卷版本解析结果转为查询条件：None 表示只匹配未绑定（NULL）的存量数据"""
+        if volume_version is None:
+            return {'volume_version__isnull': True}
+        return {'volume_version': volume_version}
 
     def _handle_validation_error(self, serializer):
         """统一处理序列化器校验错误，返回标准错误响应"""
@@ -94,9 +172,19 @@ class BaseCharacterAPIView(BaseAPIView):
             'error_type': 'duplicate' if is_duplicate else 'validation'
         }, status=status.HTTP_400_BAD_REQUEST)
 
-    def _get_worldview_str(self, project):
-        """获取项目世界观描述字符串"""
-        worldview_text = self.get_worldview_context(project)
+    def _get_worldview_str(self, project, volume_version_id=None, outline_version_id=None):
+        """获取项目世界观描述字符串
+
+        `volume_version_id`：下游选定的卷版本（主口径）——取「该卷版本绑定大纲所绑定的世界观版本」。
+        `outline_version_id`：过渡期兼容口径（前端仍传来源大纲 id）。
+        均未传 / 解析不到时回退「最新锁定世界观」。
+        """
+        worldview = resolve_outline_worldview(
+            project,
+            volume_version_id=volume_version_id,
+            outline_version_id=outline_version_id,
+        )
+        worldview_text = self.get_worldview_context(project, worldview)
         if worldview_text and '暂无' not in worldview_text:
             return worldview_text
         return '暂无世界观设定'
@@ -225,6 +313,8 @@ class BaseCharacterAPIView(BaseAPIView):
 
         if dirty_chars:
             Character.objects.bulk_update(dirty_chars, ['relationships'])
+            # relationships 参与索引文本，且 bulk_update 不触发 post_save → 显式重建
+            sync_characters_bulk([c.pk for c in dirty_chars])
 
     def _sync_reverse_relationships(self, project, character, old_relationships, new_relationships):
         """精确对比新旧关系差异，同步更新反向关系（批量保存）"""
@@ -306,6 +396,8 @@ class BaseCharacterAPIView(BaseAPIView):
 
         if dirty_chars:
             Character.objects.bulk_update(dirty_chars, ['relationships'])
+            # relationships 参与索引文本，且 bulk_update 不触发 post_save → 显式重建
+            sync_characters_bulk([c.pk for c in dirty_chars])
 
     def _update_reverse_for_single_change(self, project, character, origin_rel, new_rel):
         """基于单条关系变更，精确更新目标角色的反向关系（批量保存）
@@ -360,6 +452,8 @@ class BaseCharacterAPIView(BaseAPIView):
                     dirty_chars.append(target_char)
             if dirty_chars:
                 Character.objects.bulk_update(dirty_chars, ['relationships'])
+                # relationships 参与索引文本，且 bulk_update 不触发 post_save → 显式重建
+                sync_characters_bulk([c.pk for c in dirty_chars])
             return
 
         # 场景2: 目标变了或关系被删除 → 清理旧目标的反向关系
@@ -406,6 +500,8 @@ class BaseCharacterAPIView(BaseAPIView):
 
         if dirty_chars:
             Character.objects.bulk_update(dirty_chars, ['relationships'])
+            # relationships 参与索引文本，且 bulk_update 不触发 post_save → 显式重建
+            sync_characters_bulk([c.pk for c in dirty_chars])
 
     def _apply_relationship_change(self, character, origin, new_value):
         """增量更新 relationships 字段：只修改指定的那条关系记录
@@ -515,30 +611,41 @@ class ApiCharacterListView(BaseCharacterAPIView):
     """人物列表API"""
 
     def get(self, request, pk):
-        """获取角色列表（包含已删除角色）"""
+        """获取角色列表（包含已删除角色）
+
+        可选按卷版本过滤（`volume_version_id` / `volume_version` query 参数）；
+        未传或解析不到时保持原有「全项目」行为。
+        """
         project = self.get_project(request, pk)
-        characters = project.characters.all().order_by('is_deleted', 'role_type', 'name')
+        volume_version = self._resolve_volume_version(project, request.query_params)
+        characters = project.characters.all()
+        if volume_version is not None:
+            characters = characters.filter(volume_version=volume_version)
+        characters = characters.order_by('is_deleted', 'role_type', 'name')
         serializer = CharacterListSerializer(characters, many=True)
         return Response({'success': True, 'characters': serializer.data})
 
     def post(self, request, pk):
         """创建角色"""
         project = self.get_project(request, pk)
-        
-        serializer = CharacterCreateSerializer(
-            data=request.data,
-            context={'project': project}
-        )
+
+        # 归属卷版本：请求体 volume_version_id / volume_id 优先，否则回退最新卷版本
+        volume_version = self._resolve_volume_version(project, request.data, fallback_latest=True)
+
+        serializer = CharacterCreateSerializer(data=request.data, context={'project': project, 'volume_version': volume_version})
         
         if not serializer.is_valid():
             return self._handle_validation_error(serializer)
 
         with transaction.atomic():
-            character = serializer.save(project=project)
+            character = serializer.save(project=project, volume_version=volume_version)
 
             relationships = serializer.validated_data.get('relationships')
             if relationships and isinstance(relationships, list):
                 self._create_reverse_relationships(project, character, relationships)
+
+        # 角色内容落库 → 显式触发知识库索引 + 图谱同步
+        sync_character_index(character)
 
         return Response({
             'success': True,
@@ -574,8 +681,10 @@ class ApiCharacterDetailView(BaseCharacterAPIView):
                     pk=character_id, project=project
                 )
                 # 再次确认同名角色不存在（在锁保护下检查）
+                # 重名唯一性按「同卷版本内唯一」收窄（D2：软删角色仍占名字）
                 if Character.objects.filter(
-                    project=project, name=character.name, is_deleted=False
+                    project=project, name=character.name, is_deleted=False,
+                    volume_version_id=character.volume_version_id,
                 ).exclude(pk=character.pk).exists():
                     return Response(
                         {'success': False, 'error': f'已存在同名角色"{character.name}"，无法恢复'},
@@ -583,6 +692,8 @@ class ApiCharacterDetailView(BaseCharacterAPIView):
                     )
                 character.is_deleted = False
                 character.save()
+            # 恢复角色 → 重新建立索引与图谱节点
+            sync_character_index(character)
             return Response({'success': True})
 
         character = get_object_or_404(Character, pk=character_id, project=project, is_deleted=False)
@@ -607,6 +718,9 @@ class ApiCharacterDetailView(BaseCharacterAPIView):
                 # 精确对比新旧关系差异，更新反向关系
                 new_relationships = character.relationships or []
                 self._sync_reverse_relationships(project, character, old_relationships, new_relationships)
+
+        # 角色字段（含 relationships）落库 → 显式触发知识库索引 + 图谱同步
+        sync_character_index(character)
 
         return Response({'success': True})
 
@@ -637,7 +751,11 @@ class ApiCharacterGenerateView(BaseCharacterAPIView):
         existing_chars = project.characters.filter(is_deleted=False).order_by('name')
         existing_str = '\n'.join([f"- {c.name}({c.role_type})" for c in existing_chars[:10]]) or '暂无已有角色'
 
-        worldview_str = self._get_worldview_str(project)
+        worldview_str = self._get_worldview_str(
+            project,
+            volume_version_id=request.data.get('volume_version_id'),
+            outline_version_id=request.data.get('outline_version_id'),
+        )
 
         if is_batch:
             count_str = "合适数量的"
@@ -661,19 +779,33 @@ class ApiCharacterGenerateView(BaseCharacterAPIView):
             "genre_guide": genre_guide,
         }
 
-        result = collect_llm_response(
-            CHARACTER_GENERATE_SYSTEM_PROMPT,
-            CHARACTER_GENERATE_USER_PROMPT,
-            prompt_vars,
-            request.user,
-            scene="character_design",
-            error_msg='角色生成失败，请重试',
-            project=project,
-            task_type='character_generate',
-        )
-        if result['error']:
-            return Response({'success': False, 'error': result['error']}, status=500)
-        return Response({'success': True, 'data': result['content']})
+        try:
+            client = get_llm_client(
+                user=request.user, scene='character_design', project=project,
+                response_format=ResponseFormat.JSON,
+                json_schema=CHARACTER_GENERATE_SCHEMA,
+                # 独立任务类型仅用于 token 记录标签（D17）
+                task_type='character_generate',
+            )
+            # 取词 + 渲染直接引用本 app 的 prompts 常量
+            system_text = CHARACTER_GENERATE_SYSTEM_PROMPT.format(**prompt_vars)
+            user_text = CHARACTER_GENERATE_USER_PROMPT.format(**prompt_vars)
+            result = client.invoke([
+                ("system", system_text),
+                ("human", user_text),
+            ])
+        except Exception as e:
+            logger.error(f'[CHARACTER] 角色生成失败: {e}')
+            return Response({'success': False, 'error': '角色生成失败，请重试'}, status=500)
+        # 服务端按 schema 产出对象包裹 {"characters": [...]}；对前端契约保持
+        # data 为 JSON 字符串（前端 extractJsonFromString 解析为数组/单对象），故解开 characters
+        if isinstance(result.data, dict) and isinstance(result.data.get('characters'), list):
+            char_list = result.data['characters']
+        elif isinstance(result.data, list):
+            char_list = result.data
+        else:
+            char_list = []
+        return Response({'success': True, 'data': json.dumps(char_list, ensure_ascii=False)})
 
 
 class ApiCharacterPolishView(BaseCharacterAPIView):
@@ -690,7 +822,11 @@ class ApiCharacterPolishView(BaseCharacterAPIView):
         character_json = json.dumps(character_data, ensure_ascii=False)
         
         # 获取世界观和已有角色
-        worldview_str = self._get_worldview_str(project)
+        worldview_str = self._get_worldview_str(
+            project,
+            volume_version_id=request.data.get('volume_version_id'),
+            outline_version_id=request.data.get('outline_version_id'),
+        )
         characters = project.characters.filter(is_deleted=False).exclude(name=character_data.get('name', ''))
         existing_str = self._format_character_data(characters) if characters.exists() else "暂无其他角色"
 
@@ -699,27 +835,37 @@ class ApiCharacterPolishView(BaseCharacterAPIView):
         genre_name = get_genre_name(genre)
         genre_guide = get_genre_guide(genre)
 
-        result = collect_llm_response(
-            CHARACTER_POLISH_SYSTEM_PROMPT,
-            CHARACTER_POLISH_USER_PROMPT,
-            {
-                "character_data": character_json,
-                "worldview": worldview_str,
-                "existing_characters": existing_str,
-                "genre_name": genre_name,
-                "genre_guide": genre_guide,
-            },
-            request.user,
-            scene="character_polish",
-            error_msg='角色润色失败，请重试',
-            project=project,
-            task_type='character_polish',
-        )
-        if result['error']:
-            return Response({'success': False, 'error': result['error']}, status=500)
-        return Response({'success': True, 'data': result['content']})
+        prompt_vars = {
+            "character_data": character_json,
+            "worldview": worldview_str,
+            "existing_characters": existing_str,
+            "genre_name": genre_name,
+            "genre_guide": genre_guide,
+        }
 
-    def get(self, request, pk):
+        try:
+            client = get_llm_client(
+                user=request.user, scene='character_polish', project=project,
+                response_format=ResponseFormat.JSON,
+                json_schema=CHARACTER_POLISH_SCHEMA,
+                task_type='character_polish',
+            )
+            # 取词 + 渲染直接引用本 app 的 prompts 常量
+            system_text = CHARACTER_POLISH_SYSTEM_PROMPT.format(**prompt_vars)
+            user_text = CHARACTER_POLISH_USER_PROMPT.format(**prompt_vars)
+            result = client.invoke([
+                ("system", system_text),
+                ("human", user_text),
+            ])
+        except Exception as e:
+            logger.error(f'[CHARACTER] 角色润色失败: {e}')
+            return Response({'success': False, 'error': '角色润色失败，请重试'}, status=500)
+        return Response({'success': True, 'data': json.dumps(result.data, ensure_ascii=False)})
+
+    # [弃用] 后续版本将删除：角色润色 task_id 缓存回退链路已死（P39 / D19）
+    # 无任何写入端（润色 POST 走同步 invoke，不写 polish_result:{task_id}），前端也不调用；
+    # 重命名为 remove_ 前缀使其不再被 DRF 路由为 GET 处理器。
+    def remove_get(self, request, pk):
         from django.core.cache import cache
 
         project = self.get_project(request, pk)
@@ -766,7 +912,15 @@ class ApiCharacterCheckView(BaseCharacterAPIView):
 
     def post(self, request, pk):
         project = self.get_project(request, pk)
-        characters = project.characters.filter(is_deleted=False).order_by('role_type', 'name')
+
+        # 与列表接口（GET）保持同一口径：按卷版本收窄待检测角色集。
+        # 前端角色页按 `volume_version_id` 过滤展示，检测若不收窄会校验到其它版本的角色，
+        # 既与用户所见不符，也会让输出条数随项目存量角色线性膨胀（实测 21 个角色产出 830 条）。
+        volume_version = self._resolve_volume_version(project, request.data)
+        characters = project.characters.filter(is_deleted=False)
+        if volume_version is not None:
+            characters = characters.filter(volume_version=volume_version)
+        characters = characters.order_by('role_type', 'name')
 
         if not characters.exists():
             return Response({'success': False, 'error': '暂无角色可检测'}, status=400)
@@ -775,21 +929,32 @@ class ApiCharacterCheckView(BaseCharacterAPIView):
         characters_data = self._format_character_data(characters)
 
         # 获取世界观
-        worldview_str = self._get_worldview_str(project)
-
-        result = collect_llm_response(
-            CHARACTER_CHECK_SYSTEM_PROMPT,
-            CHARACTER_CHECK_USER_PROMPT,
-            {"worldview": worldview_str, "characters_data": characters_data},
-            request.user,
-            scene="character_check",
-            error_msg='角色检测失败，请重试',
-            project=project,
-            task_type='character_check',
+        worldview_str = self._get_worldview_str(
+            project,
+            volume_version_id=request.data.get('volume_version_id'),
+            outline_version_id=request.data.get('outline_version_id'),
         )
-        if result['error']:
-            return Response({'success': False, 'error': result['error']}, status=500)
-        return Response({'success': True, 'data': result['content']})
+
+        prompt_vars = {"worldview": worldview_str, "characters_data": characters_data}
+
+        try:
+            client = get_llm_client(
+                user=request.user, scene='character_check', project=project,
+                response_format=ResponseFormat.JSON,
+                json_schema=CHARACTER_CHECK_SCHEMA,
+                task_type='character_check',
+            )
+            # 取词 + 渲染直接引用本 app 的 prompts 常量
+            system_text = CHARACTER_CHECK_SYSTEM_PROMPT.format(**prompt_vars)
+            user_text = CHARACTER_CHECK_USER_PROMPT.format(**prompt_vars)
+            result = client.invoke([
+                ("system", system_text),
+                ("human", user_text),
+            ])
+        except Exception as e:
+            logger.error(f'[CHARACTER] 角色检测失败: {e}')
+            return Response({'success': False, 'error': '角色检测失败，请重试'}, status=500)
+        return Response({'success': True, 'data': json.dumps(result.data, ensure_ascii=False)})
 
 
 class ApiCharacterOptimizeView(BaseCharacterAPIView):
@@ -824,7 +989,14 @@ class ApiCharacterOptimizeView(BaseCharacterAPIView):
             for name in issue.get('characters', []):
                 char_names.add(name)
 
-        characters = project.characters.filter(is_deleted=False, name__in=char_names).order_by('role_type', 'name')
+        # 与检测 / 列表接口保持同一口径：按卷版本收窄待优化角色集。
+        # 不收窄会把其它版本的同名角色一并喂给 LLM（同名角色在不同卷版本各存一份），
+        # 既让 prompt 里出现重复条目，也会让返回的 operations 无法确定指向哪一份数据。
+        volume_version = self._resolve_volume_version(project, request.data)
+        characters = project.characters.filter(is_deleted=False, name__in=char_names)
+        if volume_version is not None:
+            characters = characters.filter(volume_version=volume_version)
+        characters = characters.order_by('role_type', 'name')
         if not characters.exists():
             return Response({'success': False, 'error': '未找到相关角色'}, status=400)
 
@@ -841,26 +1013,44 @@ class ApiCharacterOptimizeView(BaseCharacterAPIView):
             issues_parts.append(part)
 
         issues_with_instructions = '\n\n'.join(issues_parts)
-        worldview_str = self._get_worldview_str(project)
-
-        result = collect_llm_response(
-            CHARACTER_OPTIMIZE_SYSTEM_PROMPT,
-            CHARACTER_OPTIMIZE_USER_PROMPT,
-            {
-                "worldview": worldview_str,
-                "characters_data": characters_data,
-                "issues_with_instructions": issues_with_instructions,
-            },
-            request.user,
-            scene="character_polish",
-            error_msg='角色优化失败，请重试',
-            post_process=self._post_process_optimize,
-            project=project,
-            task_type='character_optimize',
+        worldview_str = self._get_worldview_str(
+            project,
+            volume_version_id=request.data.get('volume_version_id'),
+            outline_version_id=request.data.get('outline_version_id'),
         )
-        if result['error']:
-            return Response({'success': False, 'error': result['error']}, status=500)
-        return Response({'success': True, 'data': result['content']})
+
+        prompt_vars = {
+            "worldview": worldview_str,
+            "characters_data": characters_data,
+            "issues_with_instructions": issues_with_instructions,
+        }
+
+        try:
+            client = get_llm_client(
+                user=request.user, scene='character_polish', project=project,
+                response_format=ResponseFormat.JSON,
+                json_schema=CHARACTER_OPTIMIZE_SCHEMA,
+                task_type='character_optimize',
+            )
+            # 取词 + 渲染直接引用本 app 的 prompts 常量
+            system_text = CHARACTER_OPTIMIZE_SYSTEM_PROMPT.format(**prompt_vars)
+            user_text = CHARACTER_OPTIMIZE_USER_PROMPT.format(**prompt_vars)
+            result = client.invoke([
+                ("system", system_text),
+                ("human", user_text),
+            ])
+        except Exception as e:
+            logger.error(f'[CHARACTER] 角色优化失败: {e}')
+            return Response({'success': False, 'error': '角色优化失败，请重试'}, status=500)
+
+        # 期望顶层为含 operations 数组的对象（json_object 降级档不允许裸数组）。
+        # 命中则解开 operations 返回数组给前端；否则回退到旧后处理
+        # （从原始文本提取 JSON 数组，失败返回空数组）
+        if isinstance(result.data, dict) and isinstance(result.data.get('operations'), list):
+            payload = json.dumps(result.data['operations'], ensure_ascii=False)
+        else:
+            payload = self._post_process_optimize(result.raw_content or '')
+        return Response({'success': True, 'data': payload})
 
 
 class ApiCharacterRelationshipTypesView(BaseCharacterAPIView):
@@ -887,7 +1077,8 @@ class ApiCharacterOptimizeSaveView(BaseCharacterAPIView):
         '年龄': 'age',
         '身份': 'identity', '身份/称号': 'identity',
         '势力': 'faction', '势力/阵营': 'faction',
-        '标签': 'tagline', '签名': 'tagline',
+        # AI 优化提示词用英文 param 名回传，'tags' 对应模型字段 tagline
+        '标签': 'tagline', '签名': 'tagline', 'tags': 'tagline',
         '关系': 'relationships', '人际关系': 'relationships',
         # 叙事性字段 → content（Markdown）
         '性格': 'content', '性格特点': 'content',
@@ -915,8 +1106,15 @@ class ApiCharacterOptimizeSaveView(BaseCharacterAPIView):
         if not items:
             return Response({'success': False, 'error': '请提供优化项'}, status=400)
 
+        # 卷版本收窄（可选）：显式传入 volume_version_id / volume_id 时按
+        # 「同卷版本内唯一」定位角色；未传则保持项目全量（避免改变历史行为）
+        volume_version = self._resolve_volume_version(project, request.data)
+        version_filter = {'volume_version': volume_version} if volume_version is not None else {}
+
         saved_count = 0
         errors = []
+        changed_pks = []   # 新增 / 修改的角色 → 事务后批量重建索引
+        deleted_pks = []   # 软删的角色 → 事务后批量清理索引
 
         with transaction.atomic():
             for item in items:
@@ -933,15 +1131,15 @@ class ApiCharacterOptimizeSaveView(BaseCharacterAPIView):
                 lookup_name = safe_name if safe_name else raw_name
 
                 if op_type == 'delete':
-                    count = Character.objects.filter(
-                        project=project, name=lookup_name, is_deleted=False
-                    ).update(is_deleted=True)
-                    if count == 0:
+                    # 先取 pk 再 update：QuerySet.update 不触发 post_save，需显式清理
+                    targets = Character.objects.filter(project=project, name=lookup_name, is_deleted=False, **version_filter)
+                    if not targets.exists():
                         # 回退到原始名称尝试
-                        count = Character.objects.filter(
-                            project=project, name=raw_name, is_deleted=False
-                        ).update(is_deleted=True)
+                        targets = Character.objects.filter(project=project, name=raw_name, is_deleted=False, **version_filter)
+                    pks = list(targets.values_list('pk', flat=True))
+                    count = targets.update(is_deleted=True) if pks else 0
                     if count:
+                        deleted_pks.extend(pks)
                         saved_count += 1
                     continue
 
@@ -950,12 +1148,12 @@ class ApiCharacterOptimizeSaveView(BaseCharacterAPIView):
                     if not safe_name:
                         errors.append(f"角色名称不合法，已跳过")
                         continue
-                    # 校验名称唯一性
-                    if Character.objects.filter(project=project, name=safe_name, is_deleted=False).exists():
+                    # 校验名称唯一性（同卷版本内唯一）
+                    if Character.objects.filter(project=project, name=safe_name, is_deleted=False, **version_filter).exists():
                         errors.append(f"角色 '{safe_name}' 已存在，已跳过")
                         continue
 
-                    character = Character(project=project, name=safe_name)
+                    character = Character(project=project, name=safe_name, volume_version=volume_version)
                     for p in params:
                         field = self.FIELD_NAME_MAP.get(p.get('param', ''), p.get('param', ''))
                         if field not in self.ALLOWED_FIELDS:
@@ -969,17 +1167,14 @@ class ApiCharacterOptimizeSaveView(BaseCharacterAPIView):
                             except Exception:
                                 pass
                     character.save()
+                    changed_pks.append(character.pk)
                     saved_count += 1
                     continue
 
                 # modify：优先用安全名称查找，回退到原始名称
-                character = Character.objects.filter(
-                    project=project, name=lookup_name, is_deleted=False
-                ).first()
+                character = Character.objects.filter(project=project, name=lookup_name, is_deleted=False, **version_filter).first()
                 if not character and lookup_name != raw_name:
-                    character = Character.objects.filter(
-                        project=project, name=raw_name, is_deleted=False
-                    ).first()
+                    character = Character.objects.filter(project=project, name=raw_name, is_deleted=False, **version_filter).first()
                 if not character:
                     logger.warning(f"优化保存: 未找到角色 '{raw_name}'")
                     continue
@@ -1011,12 +1206,19 @@ class ApiCharacterOptimizeSaveView(BaseCharacterAPIView):
                             logger.warning(f"优化保存: 设置 {name}.{field}={val!r} 失败: {e}")
 
                 character.save()
+                changed_pks.append(character.pk)
                 saved_count += 1
 
                 if has_relationships:
                     # 基于单条关系变更，精确更新反向关系
                     for origin_rel, new_rel in relationship_changes:
                         self._update_reverse_for_single_change(project, character, origin_rel, new_rel)
+
+        # 事务提交后批量触发索引：变更角色重建，软删角色清理
+        if changed_pks:
+            sync_characters_bulk(changed_pks)
+        if deleted_pks:
+            sync_characters_delete_bulk(deleted_pks)
 
         result = {'success': True, 'saved_count': saved_count}
         if errors:
@@ -1045,7 +1247,13 @@ class ApiCharacterOptimizeSaveView(BaseCharacterAPIView):
 
 
 class ApiCharacterGenerateFromOutlineView(BaseCharacterAPIView):
-    """从大纲生成角色候选 — SSE 流式接口，实时返回 LLM 分析内容"""
+    """从大纲生成角色候选 — SSE 流式接口，实时返回 LLM 分析内容
+
+    大纲按 `## 模块标题` 切成若干分片**并行**抽取（见 `apps/characters/services.py`），
+    同一时刻只向前端转发一个分片的流，全部完成后合并产出：
+    - `candidates`：新角色（可创建）
+    - `conflicts`：与大纲冲突、需要字段修正的**已有角色**（已有角色默认不返回）
+    """
 
     throttle_classes = [AIGenerationRateThrottle]
 
@@ -1057,100 +1265,84 @@ class ApiCharacterGenerateFromOutlineView(BaseCharacterAPIView):
             from apps.outline.models import Outline
             outline = get_object_or_404(Outline, pk=outline_id, project=project, is_deleted=False)
         else:
-            # 使用最新定稿大纲
+            # 使用最新锁定大纲
             from apps.outline.models import Outline
             outline = Outline.objects.filter(
-                project=project, is_finalized=True, is_deleted=False, version__gte=1
+                project=project, is_locked=True, is_deleted=False, version__gte=1
             ).order_by('-version').first()
             if not outline:
-                return Response({'success': False, 'error': '项目还没有定稿的大纲，请先完成大纲定稿'}, status=400)
+                return Response({'success': False, 'error': '项目还没有锁定的大纲，请先完成大纲锁定'}, status=400)
 
         if not outline.content or not outline.content.strip():
             return Response({'success': False, 'error': '大纲内容为空，无法提取角色'}, status=400)
 
-        # 获取世界观
-        worldview_str = self._get_worldview_str(project)
+        # 获取世界观（跟随来源大纲绑定版本，P3）；此接口入参仍是「来源大纲」，
+        # 故走兼容口径 `outline_version_id`（§7.4 过渡期）
+        worldview_str = self._get_worldview_str(project, outline_version_id=outline.pk)
 
-        # 获取已有角色列表
-        existing_chars = project.characters.filter(is_deleted=False).order_by('name')
+        # 已有角色：system 里的明细块各分片完全一致，可命中厂商前缀缓存
+        existing_chars = list(project.characters.filter(is_deleted=False).order_by('name'))
         existing_names = [c.name for c in existing_chars]
-        existing_str = '\n'.join([f"- {c.name}({c.role_type})" for c in existing_chars[:20]]) or '暂无已有角色'
+        existing_map = build_existing_map(existing_chars)
+        existing_str = build_existing_characters_block(existing_chars)
 
-        # 构建 LLM 调用
-        llm = get_llm(user=request.user, scene="character_design")
-        prompt = ChatPromptTemplate.from_messages([
-            ("system", CHARACTER_FROM_OUTLINE_SYSTEM_PROMPT),
-            ("human", CHARACTER_FROM_OUTLINE_USER_PROMPT),
-        ])
-        chain = prompt | llm
+        # 分片并行：墙钟从「各分片耗时之和」降到「最大分片耗时」，避免撞 600s 超时
+        shards = split_outline_shards(outline.content)
+        if not shards:
+            return Response({'success': False, 'error': '大纲内容为空，无法提取角色'}, status=400)
 
-        def generate():
-            close_old_connections()
-            full_content = ''
-            try:
-                for chunk in call_llm_with_retry(
-                    chain,
-                    input_vars={
-                        "worldview": worldview_str,
-                        "existing_characters": existing_str,
-                        "outline_content": outline.content,
-                    },
-                    stream=True,
-                    user=request.user,
-                    scene="character_design",
-                    project=project,
-                    task_type='character_from_outline',
-                ):
-                    full_content += chunk
-                    yield self.sse_event('chunk', {'content': chunk})
+        system_text = CHARACTER_FROM_OUTLINE_SYSTEM_PROMPT.format(
+            worldview=worldview_str,
+            existing_characters=existing_str,
+            character_output_schema=CHARACTER_OUTPUT_SCHEMA,
+        )
+        messages_per_shard = [
+            [
+                ("system", system_text),
+                ("human", CHARACTER_FROM_OUTLINE_USER_PROMPT.format(
+                    outline_content=shard['content'])),
+            ]
+            for shard in shards
+        ]
 
-                # 流式输出结束后，解析 JSON 为角色候选列表
-                candidates = self._parse_candidates(full_content, existing_names)
-                yield self.sse_event('complete', {
-                    'candidates': candidates,
-                    'existing_characters': existing_names,
-                    'new_count': sum(1 for c in candidates if c.get('is_new')),
-                })
-            except Exception as e:
-                logger.error(f"从大纲提取角色失败: {e}")
-                yield self.sse_event('error', {'message': '从大纲提取角色失败，请重试'})
+        # client 在请求线程内构造（`get_llm_client` 会读 ORM 配置），每个分片一个实例，
+        # 避免在 worker 线程里解析用户配置，也避免多线程共享同一个 client
+        clients = [
+            get_llm_client(
+                user=request.user, scene='character_design', project=project,
+                response_format=ResponseFormat.JSON,
+                # schema 就近定义在本 app（见 apps/characters/schemas.py），调用时显式传入；
+                # 能力不足的 provider 由客户端自动降级为 json_object
+                json_schema=CHARACTER_EXTRACT_SCHEMA,
+                # 抽取是「照大纲抄写 + 字段归类」，不涉及情节推理，低思考档已足够
+                thinking='low',
+                task_type='character_from_outline',
+            )
+            for _ in shards
+        ]
 
-        return self.sse_response(generate)
+        # 主循环阻塞在分片队列上，需与 `sse_response` 共享中断事件，超时才能在静默期跳出
+        stop_event = threading.Event()
 
-    @staticmethod
-    def _parse_candidates(llm_content, existing_names):
-        """从 LLM 输出解析角色候选列表，标记已有角色"""
-        import re as _re
-        # 尝试从 LLM 输出中提取 JSON 数组
-        # 先尝试提取 markdown 代码块中的内容
-        code_block = _re.search(r'```(?:json)?\s*\n?([\s\S]*?)\n?```', llm_content)
-        if code_block:
-            llm_content = code_block.group(1)
+        def _stream():
+            """把 service 的 `(事件类型, 载荷)` 元组转成 SSE 帧"""
+            for event_type, payload in extract_characters_sharded(
+                shards=shards,
+                messages_per_shard=messages_per_shard,
+                clients=clients,
+                existing_names=existing_names,
+                existing_map=existing_map,
+                project_id=project.pk,
+                stop_event=stop_event,
+            ):
+                yield self.sse_event(event_type, payload)
 
-        array_match = _re.search(r'\[[\s\S]*\]', llm_content)
-        if not array_match:
-            logger.warning(f"从大纲提取角色: LLM 输出中未找到 JSON 数组, 原始内容前200字: {llm_content[:200]}")
-            return []
-
-        try:
-            parsed = json.loads(array_match.group(0))
-        except json.JSONDecodeError as e:
-            logger.warning(f"从大纲提取角色: JSON 解析失败: {e}, 提取内容前200字: {array_match.group(0)[:200]}")
-            return []
-
-        if not isinstance(parsed, list):
-            return []
-
-        candidates = []
-        for item in parsed:
-            if not isinstance(item, dict) or not item.get('name'):
-                continue
-            name = item['name'].strip()
-            item['name'] = name
-            item['is_new'] = name not in existing_names
-            candidates.append(item)
-
-        return candidates
+        return self.sse_response(
+            _stream,
+            timeout=600,
+            timeout_msg='生成超时（{timeout}秒），已生成的内容未保存，请稍后重试',
+            stop_event=stop_event,
+        )
 
 
 class ApiCharacterGenerateFromVolumeView(BaseCharacterAPIView):
@@ -1172,65 +1364,80 @@ class ApiCharacterGenerateFromVolumeView(BaseCharacterAPIView):
         volume_content_parts = [f'卷标题：{volume.title}']
         if volume.summary:
             volume_content_parts.append(f'卷摘要：{volume.summary}')
-        if volume.content:
-            volume_content_parts.append(f'卷大纲：{volume.content}')
+        volume_outline_text = VolumeService.outline_text(volume)
+        if volume_outline_text:
+            volume_content_parts.append(f'卷大纲：{volume_outline_text}')
         volume_content = '\n'.join(volume_content_parts)
 
         if not volume_content.strip():
             return Response({'success': False, 'error': '卷内容为空，无法提取角色'}, status=400)
 
-        # 获取世界观
-        worldview_str = self._get_worldview_str(project)
+        # 获取世界观（跟随卷版本绑定大纲的绑定版本，P3）；卷版本是下游统一锚点，
+        # 故走主口径 `volume_version_id`（§7.4）
+        worldview_str = self._get_worldview_str(project, volume_version_id=volume.volume_version_id)
 
-        # 获取已有角色列表
-        existing_chars = project.characters.filter(is_deleted=False).order_by('name')
+        # 获取已有角色列表（按卷版本收窄：角色是「故事世界的投影」而非跨版本素材）
+        existing_chars = list(project.characters.filter(is_deleted=False, volume_version=volume.volume_version).order_by('name'))
         existing_names = [c.name for c in existing_chars]
-        existing_str = '\n'.join([f"- {c.name}({c.role_type})" for c in existing_chars[:20]]) or '暂无已有角色'
+        existing_map = build_existing_map(existing_chars)
+        existing_str = build_existing_characters_block(existing_chars)
 
-        # 构建 LLM 调用
-        llm = get_llm(user=request.user, scene="character_design")
-        prompt = ChatPromptTemplate.from_messages([
-            ("system", CHARACTER_FROM_VOLUME_SYSTEM_PROMPT),
-            ("human", CHARACTER_FROM_VOLUME_USER_PROMPT),
-        ])
-        chain = prompt | llm
+        # 构建消息列表（system 含世界观/已有角色占位，user 含卷内容）
+        prompt_vars = {
+            "worldview": worldview_str,
+            "existing_characters": existing_str,
+            "character_output_schema": CHARACTER_OUTPUT_SCHEMA,
+            "volume_content": volume_content,
+        }
+        # 取词 + 渲染直接引用本 app 的 prompts 常量
+        system_text = CHARACTER_FROM_VOLUME_SYSTEM_PROMPT.format(**prompt_vars)
+        user_text = CHARACTER_FROM_VOLUME_USER_PROMPT.format(**prompt_vars)
+        messages = [
+            ("system", system_text),
+            ("human", user_text),
+        ]
 
-        def generate():
+        def _to_complete(item):
+            """流式输出结束后解析抽取结果，返回与「从大纲抽取」同形的扁平 complete 载荷"""
             close_old_connections()
-            full_content = ''
-            try:
-                for chunk in call_llm_with_retry(
-                    chain,
-                    input_vars={
-                        "worldview": worldview_str,
-                        "existing_characters": existing_str,
-                        "volume_content": volume_content,
-                    },
-                    stream=True,
-                    user=request.user,
-                    scene="character_design",
-                    project=project,
-                    task_type='character_from_volume',
-                ):
-                    full_content += chunk
-                    yield self.sse_event('chunk', {'content': chunk})
+            candidates, conflicts = parse_shard_output(item.raw_content or '', existing_names)
+            # 单次调用视为一个分片：复用合并/冲突比对口径，保证与大纲链路输出同形
+            candidates, conflicts = merge_shard_results(
+                {0: {'candidates': candidates, 'conflicts': conflicts}},
+                existing_names, existing_map)
+            return {
+                'candidates': candidates,
+                'conflicts': conflicts,
+                'existing_characters': existing_names,
+                'new_count': len(candidates),
+                'conflict_count': len(conflicts),
+            }
 
-                # 流式输出结束后，解析 JSON 为角色候选列表
-                candidates = ApiCharacterGenerateFromOutlineView._parse_candidates(full_content, existing_names)
-                yield self.sse_event('complete', {
-                    'candidates': candidates,
-                    'existing_characters': existing_names,
-                    'new_count': sum(1 for c in candidates if c.get('is_new')),
-                })
-            except Exception as e:
-                logger.error(f"从卷提取角色失败: {e}")
-                yield self.sse_event('error', {'message': '从卷提取角色失败，请重试'})
-
-        return self.sse_response(generate)
+        client = get_llm_client(
+            user=request.user, scene='character_design', project=project,
+            response_format=ResponseFormat.JSON,
+            # schema 就近定义在本 app（见 apps/characters/schemas.py），调用时显式传入
+            json_schema=CHARACTER_EXTRACT_SCHEMA,
+            # 抽取是「照卷大纲抄写 + 字段归类」，低思考档已足够
+            thinking='low',
+            task_type='character_from_volume',
+        )
+        return llm_sse_response(
+            client,
+            messages=messages,
+            timeout=600,
+            error_msg='从卷提取角色失败，请重试',
+            post_process=_to_complete,
+        )
 
 
 class ApiCharacterBatchCreateView(BaseCharacterAPIView):
-    """批量确认创建角色 — 接收候选列表，创建用户确认的角色"""
+    """批量确认创建角色 + 批量修正已有角色冲突字段 — 接收用户勾选后的结果
+
+    - `characters`：要创建的**新**角色（行为不变）
+    - `updates`：要修正的**已有**角色，`[{name, changes}]`；`changes` 服务端会再按
+      `CONFLICT_UPDATE_FIELDS` 过一遍白名单（`content` / `relationships` 永不自动覆盖）
+    """
 
     throttle_classes = []
 
@@ -1243,22 +1450,31 @@ class ApiCharacterBatchCreateView(BaseCharacterAPIView):
     def post(self, request, pk):
         project = self.get_project(request, pk)
 
-        characters_data = request.data.get('characters', [])
-        if not characters_data:
+        characters_data = request.data.get('characters', []) or []
+        updates_data = request.data.get('updates', []) or []
+        if not characters_data and not updates_data:
             return Response({'success': False, 'error': '请提供要创建的角色列表'}, status=400)
 
         if len(characters_data) > 50:
             return Response({'success': False, 'error': '单次最多创建 50 个角色'}, status=400)
+        if len(updates_data) > 50:
+            return Response({'success': False, 'error': '单次最多修正 50 个角色'}, status=400)
 
         created = []
+        updated = []
         errors = []
 
-        # 预查已有角色名（含已删除的，用于恢复）
+        # 归属卷版本：请求体 volume_version_id / volume_id 优先，否则回退最新卷版本；
+        # 同名唯一性按「同卷版本内唯一」收窄，故后续查询都要带上该条件
+        volume_version = self._resolve_volume_version(project, request.data, fallback_latest=True)
+        version_filter = self._volume_version_filter(volume_version)
+
+        # 预查已有角色名（含已删除的，用于恢复）——限本卷版本范围
         existing_active = set(
-            Character.objects.filter(project=project, is_deleted=False).values_list('name', flat=True)
+            Character.objects.filter(project=project, is_deleted=False, **version_filter).values_list('name', flat=True)
         )
         existing_deleted = set(
-            Character.objects.filter(project=project, is_deleted=True).values_list('name', flat=True)
+            Character.objects.filter(project=project, is_deleted=True, **version_filter).values_list('name', flat=True)
         )
 
         with transaction.atomic():
@@ -1273,11 +1489,11 @@ class ApiCharacterBatchCreateView(BaseCharacterAPIView):
                     errors.append(f"角色「{name}」已存在，已跳过")
                     continue
 
-                # 如果已删除的角色同名，恢复它
+                # 如果已删除的角色同名，恢复它（限本卷版本范围）
                 if name in existing_deleted:
                     try:
                         deleted_char = Character.objects.select_for_update().get(
-                            project=project, name=name, is_deleted=True
+                            project=project, name=name, is_deleted=True, **version_filter
                         )
                         deleted_char.is_deleted = False
                         # 更新可更新的字段
@@ -1293,8 +1509,12 @@ class ApiCharacterBatchCreateView(BaseCharacterAPIView):
                     except Character.DoesNotExist:
                         pass
 
-                # 新建角色
-                char = Character(project=project, name=name, source=char_data.get('source', 'ai_generate'))
+                # 新建角色（归属解析出的卷版本）
+                char = Character(
+                    project=project, name=name,
+                    volume_version=volume_version,
+                    source=char_data.get('source', 'ai_generate'),
+                )
                 for field in self.CREATE_FIELDS - {'name'}:
                     val = char_data.get(field)
                     if val is not None:
@@ -1306,14 +1526,49 @@ class ApiCharacterBatchCreateView(BaseCharacterAPIView):
                 except Exception as e:
                     errors.append(f"创建角色「{name}」失败：{e}")
 
-        # 事务提交后异步同步图谱
+            for i, update in enumerate(updates_data):
+                name = (update.get('name') or '').strip()
+                if not name:
+                    errors.append(f"第{i + 1}个修正项缺少角色名，已跳过")
+                    continue
+
+                changes = update.get('changes') or {}
+                # 服务端复校白名单：`content` / `relationships` 一律拒绝自动覆盖
+                fields = [
+                    field for field in CONFLICT_UPDATE_FIELDS
+                    if changes.get(field) is not None and str(changes.get(field)).strip() != ''
+                ]
+                if not fields:
+                    errors.append(f"角色「{name}」没有可修正的字段，已跳过")
+                    continue
+
+                char = Character.objects.select_for_update().filter(project=project, name=name, is_deleted=False, **version_filter).first()
+                if char is None:
+                    errors.append(f"角色「{name}」不存在，已跳过")
+                    continue
+
+                for field in fields:
+                    setattr(char, field, changes[field])
+                try:
+                    # 只写白名单字段，`content`（含「经历」）与 `relationships` 保持原样
+                    char.save(update_fields=fields)
+                    updated.append({'id': char.id, 'name': name})
+                except Exception as e:
+                    errors.append(f"修正角色「{name}」失败：{e}")
+
+        # 事务提交后异步同步图谱 / 知识库索引（这些字段参与索引文本）
         if created:
             transaction.on_commit(lambda: _batch_sync_characters_to_graph(project, created))
+        if updated:
+            updated_pks = [item['id'] for item in updated]
+            transaction.on_commit(lambda: sync_characters_bulk(updated_pks))
 
         return Response({
             'success': True,
             'created': created,
             'created_count': len(created),
+            'updated': updated,
+            'updated_count': len(updated),
             'errors': errors,
         })
 
@@ -1388,6 +1643,10 @@ class ApiCharacterTrajectoryDetailView(BaseCharacterAPIView):
             setattr(trajectory, attr, value)
         trajectory.save()
 
+        # 轨迹变更 → 按角色增量重建图谱 trajectory 边（图谱侧无轨迹信号）
+        from apps.knowledge.services import sync_character_trajectories
+        sync_character_trajectories(project.pk, [character.pk])
+
         from apps.characters.serializers import CharacterTrajectorySerializer
         result_serializer = CharacterTrajectorySerializer(trajectory)
 
@@ -1408,6 +1667,10 @@ class ApiCharacterTrajectoryDetailView(BaseCharacterAPIView):
         )
 
         trajectory.delete()
+
+        # 轨迹删除 → 按角色增量重建图谱 trajectory 边（图谱侧无轨迹信号）
+        from apps.knowledge.services import sync_character_trajectories
+        sync_character_trajectories(project.pk, [character.pk])
 
         return Response({
             'success': True,

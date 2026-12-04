@@ -1,10 +1,14 @@
 <template>
-  <div ref="chartRef" class="timeline-graph-canvas" />
+  <div
+    ref="chartRef"
+    class="timeline-graph-canvas"
+  />
 </template>
 
 <script setup>
 import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import * as echarts from 'echarts'
+import { useChartTheme } from '@/composables/useChartTheme'
 
 const props = defineProps({
   /** 时间线事件列表 [{ id, title, start_year, end_year, event_type, characters, location, ... }] */
@@ -19,6 +23,9 @@ const props = defineProps({
 
 const chartRef = ref(null)
 let chart = null
+
+// 坐标轴 / 提示框 / 缩放条 / 画布底色随主题切换
+const { palette } = useChartTheme()
 
 // 事件类型配色
 const EVENT_TYPE_COLORS = {
@@ -112,10 +119,10 @@ function buildOption() {
     backgroundColor: 'transparent',
     tooltip: {
       trigger: 'item',
-      backgroundColor: 'rgba(15, 23, 42, 0.95)',
-      borderColor: '#4b5563',
+      backgroundColor: palette.value.tooltipBg,
+      borderColor: palette.value.tooltipBorder,
       borderWidth: 1,
-      textStyle: { color: '#f9fafb', fontSize: 12 },
+      textStyle: { color: palette.value.tooltipText, fontSize: 12 },
       formatter: (params) => {
         if (!params.data) return ''
         const d = params.data.value
@@ -126,12 +133,12 @@ function buildOption() {
         const typeLabel = EVENT_TYPE_LABELS[type] || type
         let html = `<div style="max-width:320px">`
         html += `<div style="font-weight:600;margin-bottom:4px">${title}</div>`
-        if (typeLabel) html += `<div style="color:#9ca3af;font-size:11px">类型: ${typeLabel}</div>`
+        if (typeLabel) html += `<div style="color:${palette.value.tooltipMuted};font-size:11px">类型: ${typeLabel}</div>`
         if (d[1] !== undefined) {
-          html += `<div style="color:#9ca3af;font-size:11px">时间: ${eraUnit}${d[1]}年${d[2] && d[2] !== d[1] ? ' ~ ' + eraUnit + d[2] + '年' : ''}</div>`
+          html += `<div style="color:${palette.value.tooltipMuted};font-size:11px">时间: ${eraUnit}${d[1]}年${d[2] && d[2] !== d[1] ? ' ~ ' + eraUnit + d[2] + '年' : ''}</div>`
         }
-        if (loc) html += `<div style="color:#9ca3af;font-size:11px">地点: ${loc}</div>`
-        if (desc) html += `<div style="margin-top:6px;color:#d1d5db;font-size:12px;line-height:1.5">${desc.length > 200 ? desc.slice(0, 200) + '...' : desc}</div>`
+        if (loc) html += `<div style="color:${palette.value.tooltipMuted};font-size:11px">地点: ${loc}</div>`
+        if (desc) html += `<div style="margin-top:6px;color:${palette.value.tooltipBody};font-size:12px;line-height:1.5">${desc.length > 200 ? desc.slice(0, 200) + '...' : desc}</div>`
         html += `</div>`
         return html
       },
@@ -147,24 +154,24 @@ function buildOption() {
       min: earliest - 1,
       max: latest + 1,
       axisLabel: {
-        color: '#9ca3af',
+        color: palette.value.axisLabel,
         fontSize: 11,
         formatter: (val) => `${eraUnit}${val}`,
       },
-      axisLine: { lineStyle: { color: '#4b5563' } },
-      splitLine: { lineStyle: { color: 'rgba(75, 85, 99, 0.3)' } },
+      axisLine: { lineStyle: { color: palette.value.axisStrong } },
+      splitLine: { lineStyle: { color: palette.value.splitLineSoft } },
     },
     yAxis: {
       type: 'category',
       data: yLabels,
       inverse: true,
       axisLabel: {
-        color: '#d1d5db',
+        color: palette.value.axisLabelStrong,
         fontSize: 11,
         width: 180,
         overflow: 'truncate',
       },
-      axisLine: { lineStyle: { color: '#4b5563' } },
+      axisLine: { lineStyle: { color: palette.value.axisStrong } },
       axisTick: { show: false },
     },
     series: [
@@ -210,7 +217,7 @@ function buildOption() {
         tooltip: {
           formatter: (params) => {
             const d = params.data.value
-            return `<div style="max-width:280px"><div style="font-weight:600;color:#22d3ee">角色轨迹</div><div style="color:#d1d5db;margin-top:4px">${d[3] || ''}</div></div>`
+            return `<div style="max-width:280px"><div style="font-weight:600;color:#22d3ee">角色轨迹</div><div style="color:${palette.value.tooltipBody};margin-top:4px">${d[3] || ''}</div></div>`
           },
         },
       }] : []),
@@ -219,7 +226,7 @@ function buildOption() {
     legend: {
       show: true,
       bottom: 4,
-      textStyle: { color: '#9ca3af', fontSize: 11 },
+      textStyle: { color: palette.value.axisLabel, fontSize: 11 },
       itemWidth: 12,
       itemHeight: 8,
       itemGap: 16,
@@ -237,14 +244,14 @@ function buildOption() {
         xAxisIndex: 0,
         bottom: 24,
         height: 16,
-        backgroundColor: 'rgba(30, 41, 59, 0.5)',
-        borderColor: '#4b5563',
-        fillerColor: 'rgba(99, 102, 241, 0.2)',
+        backgroundColor: palette.value.zoomBg,
+        borderColor: palette.value.zoomBorder,
+        fillerColor: palette.value.zoomFiller,
         handleStyle: { color: '#6366f1' },
-        textStyle: { color: '#9ca3af', fontSize: 10 },
+        textStyle: { color: palette.value.axisLabel, fontSize: 10 },
         dataBackground: {
-          lineStyle: { color: '#4b5563' },
-          areaStyle: { color: 'rgba(99, 102, 241, 0.1)' },
+          lineStyle: { color: palette.value.zoomBorder },
+          areaStyle: { color: palette.value.zoomArea },
         },
       },
       {
@@ -300,6 +307,9 @@ watch(
   () => nextTick(() => updateChart()),
   { deep: true }
 )
+
+// 主题切换：重建 option（canvas 内联色不随 CSS 变量变化）
+watch(palette, () => nextTick(() => updateChart()))
 </script>
 
 <style lang="scss" scoped>

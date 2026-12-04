@@ -5,39 +5,71 @@
       <span class="chat-panel-title">{{ title }}</span>
       <div class="chat-panel-header-actions">
         <slot name="header-actions" />
-        <el-button size="small" text @click="$emit('newChat')" title="新对话">
+        <el-button
+          v-if="!locked"
+          size="small"
+          text
+          title="新对话"
+          @click="$emit('newChat')"
+        >
           <el-icon><ChatDotRound /></el-icon>
         </el-button>
       </div>
     </div>
 
     <!-- 锁定状态：居中显示锁定提示 -->
-    <div v-if="locked" class="chat-panel-locked">
+    <div
+      v-if="locked"
+      class="chat-panel-locked"
+    >
       <div class="chat-panel-locked-card">
-        <el-icon :size="36" class="locked-icon"><Lock /></el-icon>
-        <h3>版本已锁定</h3>
-        <p>当前版本已锁定，不支持修改。如需修改文档，请先解锁当前版本，或点击「另存」创建一个可编辑的新版本后再进行修改。</p>
+        <el-icon
+          :size="36"
+          class="locked-icon"
+        >
+          <Lock />
+        </el-icon>
+        <h3>{{ lockedTitle }}</h3>
+        <p>{{ lockedText }}</p>
       </div>
     </div>
 
     <!-- 正常状态：消息列表 -->
     <template v-else>
-      <div ref="messagesContainer" class="chat-panel-messages">
-        <div v-if="messages.length === 0" class="chat-panel-empty">
-          <el-icon :size="32" class="empty-icon"><ChatDotRound /></el-icon>
+      <div
+        ref="messagesContainer"
+        class="chat-panel-messages"
+      >
+        <div
+          v-if="messages.length === 0"
+          class="chat-panel-empty"
+        >
+          <el-icon
+            :size="32"
+            class="empty-icon"
+          >
+            <ChatDotRound />
+          </el-icon>
           <p>开始对话吧</p>
         </div>
-        <template v-for="(msg, idx) in messages" :key="msg.id">
+        <template
+          v-for="(msg, idx) in messages"
+          :key="msg.id"
+        >
           <ChatMessage
             :role="msg.role"
             :content="msg.content"
+            :question="msg.question || ''"
             :thinking="msg.thinking || ''"
             :is-streaming="msg.role === 'assistant' && msg.id === streamingMsgId"
             :patches="msg.patches || []"
             :edits-summary="msg.editsSummary || ''"
             :raw-json="msg.rawJson || ''"
           />
-          <slot v-if="idx === messages.length - 1" name="message-end" />
+          <slot
+            v-if="idx === messages.length - 1"
+            name="message-end"
+          />
         </template>
       </div>
 
@@ -70,6 +102,12 @@ const props = defineProps({
   inputPlaceholder: { type: String, default: '输入消息...' },
   disabled: { type: Boolean, default: false },
   locked: { type: Boolean, default: false },
+  //: 锁定态卡片文案（`locked` 为 true 时展示），默认对应「版本已锁定」场景
+  lockedTitle: { type: String, default: '版本已锁定' },
+  lockedText: {
+    type: String,
+    default: '当前版本已锁定，不支持修改。如需修改文档，请先解锁当前版本，或点击「另存」创建一个可编辑的新版本后再进行修改。',
+  },
 })
 
 defineEmits([
@@ -108,6 +146,18 @@ watch(
 // 流式 thinking 变化时也滚动
 watch(
   () => props.messages[props.messages.length - 1]?.thinking,
+  () => {
+    nextTick(() => {
+      if (messagesContainer.value) {
+        messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight
+      }
+    })
+  },
+)
+
+// 引导问题变化时也滚动
+watch(
+  () => props.messages[props.messages.length - 1]?.question,
   () => {
     nextTick(() => {
       if (messagesContainer.value) {

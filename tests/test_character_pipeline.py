@@ -17,18 +17,16 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 
 from apps.project.models import ProjectList
 from apps.outline.models import Outline
-from apps.outline.views import ApiSaveOutlineView, ApiOutlineFinalizeView
+from apps.outline.views import ApiSaveOutlineView, ApiOutlineLockView
 from apps.characters.models import Character, CharacterTrajectory
-from apps.characters.views import (
-    ApiCharacterBatchCreateView,
-    ApiCharacterGenerateFromOutlineView,
-)
+from apps.characters.services import merge_shard_results, parse_shard_output
+from apps.characters.views import ApiCharacterBatchCreateView
 from apps.chapter.models import ChapterList
-from apps.chapter.views import ApiChapterSaveView, BaseChapterAPIView
+from apps.chapter.views import ApiChapterCreateView
+from apps.chapter.services import ChapterStateService
 from apps.timeline.models import TimelineEvent
 from apps.graph.models import GraphNode, GraphEdge
 from apps.graph.services import GraphService
-from apps.volume.models import Volume
 
 
 # ========================================================================
@@ -48,12 +46,15 @@ def _create_project(user, title='E2E测试项目'):
     )
 
 
-def _create_outline(project, content='# 大纲\n\n测试大纲内容', version=1, is_finalized=False):
+def _create_outline(project, content='# 大纲\n\n测试大纲内容', version=1, is_locked=False, worldview=None):
     """创建大纲版本"""
-    return Outline.objects.create(
-        project=project, content=content, version=version,
-        is_finalized=is_finalized,
-    )
+    return Outline.objects.create(project=project, content=content, version=version, is_locked=is_locked, worldview=worldview)
+
+
+def _create_locked_worldview(project, version=1, content='# 世界观\n\n测试世界观'):
+    """创建已锁定的世界观版本（大纲的前置条件）"""
+    from apps.worldview.models import WorldView
+    return WorldView.objects.create(project=project, version=version, content=content, is_locked=True)
 
 
 def _create_character(project, name='林风', role_type='主角', gender='男',
@@ -66,9 +67,15 @@ def _create_character(project, name='林风', role_type='主角', gender='男',
 
 
 def _create_volume_data(project, outline):
-    """创建卷数据（跳过 LLM 生成流程）"""
-    volume = Volume.objects.create(
-        project=project, outline=outline, version=1, volume_number=1,
+    """创建卷数据（跳过 LLM 生成流程）
+
+    `Volume.version` / `Volume.outline` 已上移到 `VolumeVersion`（见
+    `plan-volume-version-tree.md`），构造统一走 `apps.volume.tests.factory`。
+    """
+    from apps.volume.tests.factory import make_volume
+
+    volume = make_volume(
+        project, outline, version=1, volume_number=1,
         title='第一卷：启程', summary='测试卷摘要',
         content='## 第一章 诞生\n\n### 第二章 出发',
         chapter_count=2,
@@ -85,10 +92,20 @@ def _create_chapter(volume, chapter_number=1, title='第一章', content=''):
 
 
 def _mock_llm_result(parsed_dict):
-    """构造模拟 LLM 返回对象（带 .content 属性）"""
+    """构造模拟 LLM 返回对象（对齐 `LLMResponse`：`.data` / `.raw_content`）"""
     mock_result = MagicMock()
-    mock_result.content = json.dumps(parsed_dict, ensure_ascii=False)
+    mock_result.data = parsed_dict
+    mock_result.raw_content = json.dumps(parsed_dict, ensure_ascii=False)
     return mock_result
+
+
+def _mock_llm_client(parsed_dict):
+    """构造模拟 LLM 客户端（对齐 `LLMClient.invoke_chain` / `.runnable` 契约）"""
+    from langchain_core.runnables import RunnableLambda
+    client = MagicMock()
+    client.invoke_chain.return_value = _mock_llm_result(parsed_dict)
+    client.runnable = RunnableLambda(lambda _input: '')
+    return client
 
 
 def _parse_json_response(response):
@@ -115,7 +132,7 @@ class OutlineToCharacterPipelineTest(TestCase):
             self.project,
             content='# 小说大纲\n\n主角林风，修仙题材，青云宗弟子...',
             version=1,
-            is_finalized=True,
+            is_locked=True,
         )
 
     def test_full_outline_to_character_flow(self):
@@ -124,51 +141,55 @@ class OutlineToCharacterPipelineTest(TestCase):
         """
         # --- 步骤1：验证大纲已定稿 ---
         self.outline.refresh_from_db()
-        self.assertTrue(self.outline.is_finalized)
+        self.assertTrue(self.outline.is_locked)
         self.assertEqual(self.outline.version, 1)
 
-        # --- 步骤2：模拟从大纲生成角色的 LLM 输出 ---
-        mock_llm_output = json.dumps([
-            {
-                "name": "林风",
-                "role_type": "主角",
-                "gender": "男",
-                "age": 18,
-                "personality": "勇敢果断",
-                "backstory": "青云宗外门弟子",
-                "identity": "剑修",
-                "faction": "青云宗",
-            },
-            {
-                "name": "苏瑶",
-                "role_type": "女主",
-                "gender": "女",
-                "age": 17,
-                "personality": "温柔聪慧",
-                "backstory": "苏家大小姐",
-                "identity": "丹修",
-                "faction": "青云宗",
-            },
-            {
-                "name": "黑袍人",
-                "role_type": "反派",
-                "gender": "男",
-                "personality": "阴沉狠辣",
-                "backstory": "神秘势力首领",
-                "identity": "魔修",
-                "faction": "魔道",
-            },
-        ])
+        # --- 步骤2：模拟从大纲生成角色的 LLM 输出（`{characters, conflicts}` 契约）---
+        mock_llm_output = json.dumps({
+            'characters': [
+                {
+                    "name": "林风",
+                    "role_type": "主角",
+                    "gender": "男",
+                    "age": 18,
+                    "personality": "勇敢果断",
+                    "backstory": "青云宗外门弟子",
+                    "identity": "剑修",
+                    "faction": "青云宗",
+                },
+                {
+                    "name": "苏瑶",
+                    "role_type": "女主",
+                    "gender": "女",
+                    "age": 17,
+                    "personality": "温柔聪慧",
+                    "backstory": "苏家大小姐",
+                    "identity": "丹修",
+                    "faction": "青云宗",
+                },
+                {
+                    "name": "黑袍人",
+                    "role_type": "反派",
+                    "gender": "男",
+                    "personality": "阴沉狠辣",
+                    "backstory": "神秘势力首领",
+                    "identity": "魔修",
+                    "faction": "魔道",
+                },
+            ],
+            'conflicts': [],
+        }, ensure_ascii=False)
 
-        # --- 步骤3：通过 _parse_candidates 静态方法解析候选列表 ---
+        # --- 步骤3：解析候选列表（已有角色已从 characters 中剔除）---
         existing_names = list(
             Character.objects.filter(
                 project=self.project, is_deleted=False
             ).values_list('name', flat=True)
         )
-        candidates = ApiCharacterGenerateFromOutlineView._parse_candidates(
-            mock_llm_output, existing_names,
-        )
+        candidates, _conflicts = parse_shard_output(mock_llm_output, existing_names)
+        # 与视图一致：经合并层补 `is_new`（无冲突时无需现值快照）
+        candidates, _conflicts = merge_shard_results(
+            {0: {'candidates': candidates, 'conflicts': _conflicts}}, existing_names, {})
 
         # 验证解析出 3 个候选，全部标记为 is_new
         self.assertEqual(len(candidates), 3)
@@ -258,7 +279,7 @@ class VolumeToCharacterPipelineTest(TestCase):
         self.project = _create_project(self.user)
         self.factory = APIRequestFactory()
 
-        self.outline = _create_outline(self.project, version=1, is_finalized=True)
+        self.outline = _create_outline(self.project, version=1, is_locked=True)
         self.volume = _create_volume_data(self.project, self.outline)
 
         # 已有角色（模拟从大纲提取阶段创建的角色）
@@ -268,38 +289,38 @@ class VolumeToCharacterPipelineTest(TestCase):
 
     def test_volume_extract_with_existing_characters(self):
         """
-        流程：已有角色 + 卷内容 → 提取新角色（mock LLM） → 验证候选中标记已有角色
+        流程：已有角色 + 卷内容 → 提取新角色（mock LLM） → 已有角色被剔除出候选
         """
-        mock_llm_output = json.dumps([
-            {
-                "name": "林风",
-                "role_type": "主角",
-                "backstory": "更详细的背景",
-            },
-            {
-                "name": "新反派",
-                "role_type": "反派",
-                "gender": "男",
-                "personality": "狡猾阴险",
-                "backstory": "来自魔道的强者",
-            },
-        ])
+        mock_llm_output = json.dumps({
+            'characters': [
+                {
+                    "name": "林风",
+                    "role_type": "主角",
+                    "backstory": "更详细的背景",
+                },
+                {
+                    "name": "新反派",
+                    "role_type": "反派",
+                    "gender": "男",
+                    "personality": "狡猾阴险",
+                    "backstory": "来自魔道的强者",
+                },
+            ],
+            'conflicts': [],
+        }, ensure_ascii=False)
 
         existing_names = list(
             Character.objects.filter(
                 project=self.project, is_deleted=False
             ).values_list('name', flat=True)
         )
-        candidates = ApiCharacterGenerateFromOutlineView._parse_candidates(
-            mock_llm_output, existing_names,
-        )
+        candidates, _conflicts = parse_shard_output(mock_llm_output, existing_names)
+        candidates, _conflicts = merge_shard_results(
+            {0: {'candidates': candidates, 'conflicts': _conflicts}}, existing_names, {})
 
-        # 林风标记为 is_new=False，新反派标记为 is_new=True
-        self.assertEqual(len(candidates), 2)
-        linfeng = next(c for c in candidates if c['name'] == '林风')
-        new_villain = next(c for c in candidates if c['name'] == '新反派')
-        self.assertFalse(linfeng['is_new'])
-        self.assertTrue(new_villain['is_new'])
+        # 已有角色「林风」不再进入候选，仅保留本卷新引入的角色
+        self.assertEqual([c['name'] for c in candidates], ['新反派'])
+        self.assertTrue(candidates[0]['is_new'])
 
     def test_create_character_from_volume_candidate(self):
         """从卷候选中创建新角色"""
@@ -342,7 +363,7 @@ class ChapterFinalizationPipelineTest(TestCase):
         self.project = _create_project(self.user)
         self.factory = APIRequestFactory()
 
-        self.outline = _create_outline(self.project, version=1, is_finalized=True)
+        self.outline = _create_outline(self.project, version=1, is_locked=True)
         self.volume = _create_volume_data(self.project, self.outline)
 
         self.character = _create_character(
@@ -364,20 +385,24 @@ class ChapterFinalizationPipelineTest(TestCase):
                     "updates": {
                         "current_location": "青云宗内门",
                         "power_level": "炼气九层",
+                        "faction": "",
+                        "identity": "",
                         "emotional_state": "兴奋",
+                        "physical_state": "",
+                        "relationship_changes": "",
+                        "ability_progress": "",
+                        "key_events": [],
                     },
                 }
             ],
             "new_characters": [],
             "timeline_events": [],
-            "current_story_time": None,
+            "current_story_time": {"year": 0, "month": 0},
         }
 
-        helper = BaseChapterAPIView()
-        mock_llm = MagicMock()
-        with patch('apps.chapter.views.get_llm', return_value=mock_llm), \
-             patch('apps.chapter.views.call_llm_with_retry', return_value=_mock_llm_result(mock_extract_result)):
-            helper.extract_and_update_character_states(
+        with patch('apps.chapter.services.get_llm_client',
+                   return_value=_mock_llm_client(mock_extract_result)):
+            ChapterStateService.extract_and_update_character_states(
                 self.project, self.chapter.content, self.user, chapter=self.chapter,
             )
 
@@ -400,16 +425,17 @@ class ChapterFinalizationPipelineTest(TestCase):
                     "event_type": "main",
                     "start_year": 1,
                     "start_month": 3,
+                    "end_year": 0,
+                    "end_month": 0,
+                    "is_time_estimated": True,
                 }
             ],
-            "current_story_time": None,
+            "current_story_time": {"year": 0, "month": 0},
         }
 
-        helper = BaseChapterAPIView()
-        mock_llm = MagicMock()
-        with patch('apps.chapter.views.get_llm', return_value=mock_llm), \
-             patch('apps.chapter.views.call_llm_with_retry', return_value=_mock_llm_result(mock_extract_result)):
-            helper.extract_and_update_character_states(
+        with patch('apps.chapter.services.get_llm_client',
+                   return_value=_mock_llm_client(mock_extract_result)):
+            ChapterStateService.extract_and_update_character_states(
                 self.project, self.chapter.content, self.user, chapter=self.chapter,
             )
 
@@ -432,19 +458,22 @@ class ChapterFinalizationPipelineTest(TestCase):
                     "name": "神秘长老",
                     "role_type": "配角",
                     "gender": "男",
+                    "age": 0,
                     "identity": "青云宗长老",
-                    "backstory": "守护青云宗数百年的老者",
+                    "faction": "",
+                    "tagline": "",
+                    "content": "守护青云宗数百年的老者",
+                    "relationships": [],
+                    "summary": "本章首次登场，暗中观察主角",
                 }
             ],
             "timeline_events": [],
-            "current_story_time": None,
+            "current_story_time": {"year": 0, "month": 0},
         }
 
-        helper = BaseChapterAPIView()
-        mock_llm = MagicMock()
-        with patch('apps.chapter.views.get_llm', return_value=mock_llm), \
-             patch('apps.chapter.views.call_llm_with_retry', return_value=_mock_llm_result(mock_extract_result)):
-            helper.extract_and_update_character_states(
+        with patch('apps.chapter.services.get_llm_client',
+                   return_value=_mock_llm_client(mock_extract_result)):
+            ChapterStateService.extract_and_update_character_states(
                 self.project, self.chapter.content, self.user, chapter=self.chapter,
             )
 
@@ -461,6 +490,13 @@ class ChapterFinalizationPipelineTest(TestCase):
                     "updates": {
                         "current_location": "青云宗",
                         "power_level": "炼气九层",
+                        "faction": "",
+                        "identity": "",
+                        "emotional_state": "",
+                        "physical_state": "",
+                        "relationship_changes": "",
+                        "ability_progress": "",
+                        "key_events": [],
                     },
                 }
             ],
@@ -469,11 +505,9 @@ class ChapterFinalizationPipelineTest(TestCase):
             "current_story_time": {"year": 1, "month": 3},
         }
 
-        helper = BaseChapterAPIView()
-        mock_llm = MagicMock()
-        with patch('apps.chapter.views.get_llm', return_value=mock_llm), \
-             patch('apps.chapter.views.call_llm_with_retry', return_value=_mock_llm_result(mock_extract_result)):
-            helper.extract_and_update_character_states(
+        with patch('apps.chapter.services.get_llm_client',
+                   return_value=_mock_llm_client(mock_extract_result)):
+            ChapterStateService.extract_and_update_character_states(
                 self.project, self.chapter.content, self.user, chapter=self.chapter,
             )
 
@@ -496,7 +530,13 @@ class ChapterFinalizationPipelineTest(TestCase):
                     "updates": {
                         "current_location": "青云宗内门",
                         "power_level": "炼气九层",
+                        "faction": "",
+                        "identity": "",
                         "emotional_state": "坚定",
+                        "physical_state": "",
+                        "relationship_changes": "",
+                        "ability_progress": "",
+                        "key_events": [],
                     },
                 }
             ],
@@ -505,8 +545,13 @@ class ChapterFinalizationPipelineTest(TestCase):
                     "name": "张长老",
                     "role_type": "配角",
                     "gender": "男",
+                    "age": 0,
                     "identity": "青云宗外门长老",
-                    "backstory": "负责外门弟子考核",
+                    "faction": "",
+                    "tagline": "",
+                    "content": "负责外门弟子考核",
+                    "relationships": [],
+                    "summary": "本章出场收徒",
                 }
             ],
             "timeline_events": [
@@ -518,6 +563,9 @@ class ChapterFinalizationPipelineTest(TestCase):
                     "event_type": "main",
                     "start_year": 1,
                     "start_month": 5,
+                    "end_year": 0,
+                    "end_month": 0,
+                    "is_time_estimated": True,
                 },
                 {
                     "title": "张长老收徒",
@@ -527,16 +575,17 @@ class ChapterFinalizationPipelineTest(TestCase):
                     "event_type": "character",
                     "start_year": 1,
                     "start_month": 5,
+                    "end_year": 0,
+                    "end_month": 0,
+                    "is_time_estimated": True,
                 },
             ],
             "current_story_time": {"year": 1, "month": 5},
         }
 
-        helper = BaseChapterAPIView()
-        mock_llm = MagicMock()
-        with patch('apps.chapter.views.get_llm', return_value=mock_llm), \
-             patch('apps.chapter.views.call_llm_with_retry', return_value=_mock_llm_result(mock_extract_result)):
-            helper.extract_and_update_character_states(
+        with patch('apps.chapter.services.get_llm_client',
+                   return_value=_mock_llm_client(mock_extract_result)):
+            ChapterStateService.extract_and_update_character_states(
                 self.project, self.chapter.content, self.user, chapter=self.chapter,
             )
 
@@ -695,16 +744,15 @@ class ChapterSavePipelineTest(TestCase):
         self.project = _create_project(self.user)
         self.factory = APIRequestFactory()
 
-        self.outline = _create_outline(self.project, version=1, is_finalized=True)
+        self.outline = _create_outline(self.project, version=1, is_locked=True)
         self.volume = _create_volume_data(self.project, self.outline)
 
     def test_create_new_chapter_via_save_api(self):
         """通过 save API 创建新章节"""
-        view = ApiChapterSaveView.as_view()
+        view = ApiChapterCreateView.as_view()
         request = self.factory.post(
-            f'/api/projects/{self.project.id}/chapters/save/',
+            f'/api/projects/{self.project.id}/chapters/',
             data={
-                'chapter_id': 0,
                 'volume_id': self.volume.id,
                 'chapter_number': 1,
                 'title': '第一章 诞生',
@@ -725,11 +773,10 @@ class ChapterSavePipelineTest(TestCase):
     def test_full_volume_to_chapter_flow(self):
         """完整流程：卷 → 创建多个章节 → 保存内容"""
         for i in range(1, 4):
-            view = ApiChapterSaveView.as_view()
+            view = ApiChapterCreateView.as_view()
             request = self.factory.post(
-                f'/api/projects/{self.project.id}/chapters/save/',
+                f'/api/projects/{self.project.id}/chapters/',
                 data={
-                    'chapter_id': 0,
                     'volume_id': self.volume.id,
                     'chapter_number': i,
                     'title': f'第{i}章',
@@ -768,11 +815,18 @@ class FullCreationWorkflowTest(TestCase):
 
     def test_project_to_chapter_full_flow(self):
         """完整的创作流程端到端测试"""
-        # --- 1. 保存大纲 ---
+        # --- 0. 锁定世界观（大纲的前置条件，R2）---
+        worldview = _create_locked_worldview(self.project)
+
+        # --- 1. 保存大纲（槽位行原地升级为 v1）---
+        slot = Outline.get_or_create_building(self.project, worldview)
         save_view = ApiSaveOutlineView.as_view()
         request = self.factory.post(
             f'/api/projects/{self.project.id}/outline/versions/save/',
-            data={'content': '# 小说大纲\n\n修仙题材...\n\n主角林风，青云宗弟子'},
+            data={
+                'content': '# 小说大纲\n\n修仙题材...\n\n主角林风，青云宗弟子',
+                'version_id': slot.pk,
+            },
             content_type='application/json',
         )
         force_authenticate(request, user=self.user)
@@ -780,20 +834,20 @@ class FullCreationWorkflowTest(TestCase):
         self.assertEqual(response.status_code, 200)
         outline_version_id = _parse_json_response(response)['version_id']
 
-        # --- 2. 定稿大纲 ---
-        finalize_view = ApiOutlineFinalizeView.as_view()
+        # --- 2. 锁定大纲（卷的前置条件，R5）---
+        lock_view = ApiOutlineLockView.as_view()
         request = self.factory.post(
-            f'/api/projects/{self.project.id}/outline/finalize/',
+            f'/api/projects/{self.project.id}/outline/lock/',
             data={'version_id': outline_version_id},
             content_type='application/json',
         )
         force_authenticate(request, user=self.user)
-        response = finalize_view(request, project_id=self.project.id)
+        response = lock_view(request, project_id=self.project.id)
         self.assertEqual(response.status_code, 200)
         self.assertTrue(_parse_json_response(response)['success'])
 
         outline = Outline.objects.get(pk=outline_version_id)
-        self.assertTrue(outline.is_finalized)
+        self.assertTrue(outline.is_locked)
 
         # --- 3. 从大纲创建角色（批量创建 API） ---
         batch_view = ApiCharacterBatchCreateView.as_view()
@@ -816,18 +870,18 @@ class FullCreationWorkflowTest(TestCase):
         self.assertEqual(_parse_json_response(response)['created_count'], 2)
 
         # --- 4. 创建卷 ---
-        volume = Volume.objects.create(
-            project=self.project, outline=outline, version=1, volume_number=1,
+        from apps.volume.tests.factory import make_volume
+        volume = make_volume(
+            self.project, outline, version=1, volume_number=1,
             title='第一卷', summary='启程', chapter_count=2,
             content='## 第一章 入门\n\n### 第二章 修炼',
         )
 
         # --- 5. 创建章节 ---
-        chapter_view = ApiChapterSaveView.as_view()
+        chapter_view = ApiChapterCreateView.as_view()
         request = self.factory.post(
-            f'/api/projects/{self.project.id}/chapters/save/',
+            f'/api/projects/{self.project.id}/chapters/',
             data={
-                'chapter_id': 0,
                 'volume_id': volume.id,
                 'chapter_number': 1,
                 'title': '第一章 入门',
@@ -846,7 +900,17 @@ class FullCreationWorkflowTest(TestCase):
             "state_updates": [
                 {
                     "character_name": "林风",
-                    "updates": {"current_location": "青云宗", "power_level": "炼气一层"},
+                    "updates": {
+                        "current_location": "青云宗",
+                        "power_level": "炼气一层",
+                        "faction": "",
+                        "identity": "",
+                        "emotional_state": "",
+                        "physical_state": "",
+                        "relationship_changes": "",
+                        "ability_progress": "",
+                        "key_events": [],
+                    },
                 }
             ],
             "new_characters": [],
@@ -858,16 +922,18 @@ class FullCreationWorkflowTest(TestCase):
                     "characters": ["林风"],
                     "event_type": "main",
                     "start_year": 1,
+                    "start_month": 0,
+                    "end_year": 0,
+                    "end_month": 0,
+                    "is_time_estimated": True,
                 }
             ],
             "current_story_time": {"year": 1, "month": 1},
         }
 
-        helper = BaseChapterAPIView()
-        mock_llm = MagicMock()
-        with patch('apps.chapter.views.get_llm', return_value=mock_llm), \
-             patch('apps.chapter.views.call_llm_with_retry', return_value=_mock_llm_result(mock_extract_result)):
-            helper.extract_and_update_character_states(
+        with patch('apps.chapter.services.get_llm_client',
+                   return_value=_mock_llm_client(mock_extract_result)):
+            ChapterStateService.extract_and_update_character_states(
                 self.project, chapter.content, self.user, chapter=chapter,
             )
 

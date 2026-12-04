@@ -158,3 +158,43 @@ class GraphEdgeModelTest(TestCase):
         self.assertTrue(edge.source_id == edge.target_id)
         self.assertEqual(edge.description, '测试轨迹边')
         self.assertEqual(edge.properties['trajectory_id'], 1)
+
+
+class DeleteProjectGraphTaskTest(TestCase):
+    """项目软删 → 显式清空图谱（FK ON DELETE CASCADE 只对硬删生效）"""
+
+    def setUp(self):
+        self.user = _create_user(username='graph_purge_user')
+        self.project = _create_project(self.user, title='待清理项目')
+        self.other = _create_project(self.user, title='保留项目')
+
+    def _seed(self, project, name):
+        """给项目造一个角色节点 + 一条自环轨迹边"""
+        character = _create_character(project, name=name)
+        node = _create_character_node(project, character, name=name)
+        GraphEdge.objects.create(
+            project=project, source=node, target=node, edge_type='trajectory',
+            description='轨迹', properties={'trajectory_count': 1},
+        )
+        return node
+
+    def test_clears_only_target_project(self):
+        """只清空目标项目的节点与边，其他项目不受影响"""
+        from apps.graph.tasks import delete_project_graph_task
+
+        self._seed(self.project, '甲角色')
+        self._seed(self.other, '乙角色')
+
+        deleted = delete_project_graph_task(self.project.pk)
+
+        self.assertEqual(deleted, 1)
+        self.assertFalse(GraphNode.objects.filter(project=self.project).exists())
+        self.assertFalse(GraphEdge.objects.filter(project=self.project).exists())
+        self.assertTrue(GraphNode.objects.filter(project=self.other).exists())
+        self.assertTrue(GraphEdge.objects.filter(project=self.other).exists())
+
+    def test_idempotent_on_empty_project(self):
+        """无图谱数据时返回 0，不报错"""
+        from apps.graph.tasks import delete_project_graph_task
+
+        self.assertEqual(delete_project_graph_task(self.project.pk), 0)

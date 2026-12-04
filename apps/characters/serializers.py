@@ -133,14 +133,20 @@ class CharacterCreateSerializer(_BaseCharacterSerializer):
         }
 
     def validate_name(self, value):
-        """验证角色名称（创建时全项目唯一）"""
+        """验证角色名称（创建时同卷版本内唯一）"""
         value = sanitize_character_name(value)
         if not value:
             raise serializers.ValidationError('角色名称不能为空')
 
         project = self.context.get('project')
         if project:
-            if Character.objects.filter(project=project, name=value, is_deleted=False).exists():
+            qs = Character.objects.filter(project=project, name=value, is_deleted=False)
+            # 与 DB 唯一约束口径一致：绑定卷版本按版本内查重，未绑定按项目内查重
+            if self.context.get('volume_version') is not None:
+                qs = qs.filter(volume_version=self.context.get('volume_version'))
+            else:
+                qs = qs.filter(volume_version__isnull=True)
+            if qs.exists():
                 raise serializers.ValidationError('该角色名称已存在', code='DUPLICATE_NAME')
 
         return value
@@ -154,7 +160,7 @@ class CharacterUpdateSerializer(_BaseCharacterSerializer):
         }
 
     def validate_name(self, value):
-        """验证角色名称（更新时排除自身）"""
+        """验证角色名称（更新时排除自身，且按卷版本收窄，口径与 DB 唯一约束一致）"""
         value = sanitize_character_name(value)
         if not value:
             raise serializers.ValidationError('角色名称不能为空')
@@ -163,11 +169,20 @@ class CharacterUpdateSerializer(_BaseCharacterSerializer):
         instance = self.instance
 
         if project and instance:
-            if Character.objects.filter(
+            qs = Character.objects.filter(
                 project=project,
                 name=value,
                 is_deleted=False
-            ).exclude(pk=instance.pk).exists():
+            ).exclude(pk=instance.pk)
+            # context 未显式传入卷版本时回退实例自身归属（最小改动）
+            volume_version = self.context.get('volume_version')
+            if volume_version is None:
+                volume_version = instance.volume_version
+            if volume_version is not None:
+                qs = qs.filter(volume_version=volume_version)
+            else:
+                qs = qs.filter(volume_version__isnull=True)
+            if qs.exists():
                 raise serializers.ValidationError('该角色名称已存在', code='DUPLICATE_NAME')
 
         return value

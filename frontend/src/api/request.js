@@ -4,9 +4,11 @@
  * - 自动注入 Authorization Bearer token
  * - 统一解析 JSON，按后端 { success: false, error } 约定抛错
  * - 401 自动刷新 token 并重放请求（共享单个刷新 Promise，防并发竞态）
+ * - 注入 `X-Trace-Id` / `X-Project-Id`（401 重放沿用同一 trace_id）
  * - 错误默认通过 ElMessage 提示
  */
 import { ElMessage } from 'element-plus'
+import { newTraceId, traceHeaders } from '@/utils/trace'
 
 // 刷新 token 的共享 Promise（防并发竞态）
 let refreshPromise = null
@@ -62,13 +64,18 @@ async function request(url, options = {}) {
     headers: customHeaders = {},
     showError = true,
     _isRetry = false,
+    _traceId = '',
   } = options
 
   // 拼接 query string
   const fullUrl = method === 'GET' && params ? `${url}${buildQueryString(params)}` : url
 
+  // 一次请求一个 trace_id：401 重放时由上方 `_traceId` 透传回来，保证不裂成两条
+  const traceId = _traceId || newTraceId()
+
   const headers = {
     'Content-Type': 'application/json',
+    ...traceHeaders(traceId),
     ...customHeaders,
   }
 
@@ -97,11 +104,12 @@ async function request(url, options = {}) {
       const newToken = await refreshPromise
       refreshPromise = null
 
-      // 用新 token 重放原请求
+      // 用新 token 重放原请求（沿用同一 trace_id，避免一次操作裂成两条日志）
       return request(url, {
         ...options,
         headers: { ...customHeaders, Authorization: `Bearer ${newToken}` },
         _isRetry: true,
+        _traceId: traceId,
       })
     } catch (err) {
       refreshPromise = null
@@ -125,7 +133,7 @@ async function request(url, options = {}) {
 
   // 请求失败
   if (!res.ok) {
-    const errorMsg = (data && data.error) || (data && data.detail) || `请求失败 (${res.status})`
+    const errorMsg = (data && (data.error || data.message || data.detail)) || `请求失败 (${res.status})`
     if (showError) {
       ElMessage.error(errorMsg)
     }
@@ -154,6 +162,7 @@ export const api = {
   get: (url, options = {}) => request(url, { ...options, method: 'GET' }),
   post: (url, body, options = {}) => request(url, { ...options, method: 'POST', body }),
   put: (url, body, options = {}) => request(url, { ...options, method: 'PUT', body }),
+  patch: (url, body, options = {}) => request(url, { ...options, method: 'PATCH', body }),
   del: (url, options = {}) => request(url, { ...options, method: 'DELETE' }),
 }
 

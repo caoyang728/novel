@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models import Q
 from django.contrib.auth import get_user_model
 
 User = get_user_model()
@@ -31,7 +32,9 @@ class ProjectList(models.Model):
     status = models.CharField(max_length=50, default='draft', verbose_name='状态')
     finalized = models.BooleanField(default=False, verbose_name='是否定稿')
     is_deleted = models.BooleanField(default=False, verbose_name='是否删除')
+    deleted_at = models.DateTimeField(null=True, blank=True, verbose_name='删除时间')
     min_words_per_chapter = models.PositiveIntegerField(default=3000, verbose_name='单章最少字数')
+    planned_words = models.PositiveIntegerField(default=0, verbose_name='计划字数')
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')
 
@@ -41,7 +44,12 @@ class ProjectList(models.Model):
         verbose_name_plural = '项目'
         ordering = ['-created_at']
         constraints = [
-            models.UniqueConstraint(fields=['user', 'title'], name='unique_project_title_per_user')
+            # 条件唯一：仅对未删除书籍生效，软删后书名可被新书复用
+            models.UniqueConstraint(
+                fields=['user', 'title'],
+                condition=Q(is_deleted=False),
+                name='unique_project_title_per_user',
+            )
         ]
 
     def __str__(self):

@@ -5,24 +5,47 @@
     @click="selectable && $emit('toggleSelect')"
   >
     <!-- AI 头像在左侧 -->
-    <div v-if="role === 'assistant'" class="chat-message-avatar chat-message-avatar--ai">AI</div>
+    <div
+      v-if="role === 'assistant'"
+      class="chat-message-avatar chat-message-avatar--ai"
+    >
+      AI
+    </div>
 
     <div class="chat-message-content">
       <!-- 思考区：流式时展开带滚动，完成后短暂显示"思考完成"，有内容后消失 -->
-      <div v-if="showThinking" class="thinking-box" :class="{ 'thinking-box--streaming': isStreaming }">
+      <div
+        v-if="showThinking"
+        class="thinking-box"
+        :class="{ 'thinking-box--streaming': isStreaming }"
+      >
         <div v-if="isStreaming" class="thinking-box-header">
           <span class="thinking-spinner">⏳</span> 思考中 ⬇
         </div>
-        <div v-if="isStreaming" ref="thinkingBodyRef" class="thinking-box-body thinking-box-body--streaming">
+        <div
+          v-if="isStreaming"
+          ref="thinkingBodyRef"
+          class="thinking-box-body thinking-box-body--streaming"
+        >
           <pre class="thinking-raw">{{ thinking }}</pre>
         </div>
         <template v-else>
-          <div class="thinking-box-header" :class="content ? 'thinking-box-header--done' : ''">
-            <span v-if="!content" class="thinking-spinner">⏳</span>
+          <div
+            class="thinking-box-header"
+            :class="content ? 'thinking-box-header--done' : ''"
+          >
+            <span
+              v-if="!content"
+              class="thinking-spinner"
+            >⏳</span>
             {{ content ? '🧠 思考完成 ▶' : '正在检查现有世界观内容…' }}
           </div>
           <!-- 打字机效果：thinking 有内容但 content 为空时显示思考内容 -->
-          <div v-if="thinking && !content" class="thinking-box-body thinking-box-body--streaming">
+          <div
+            v-if="thinking && !content"
+            ref="thinkingBodyRef"
+            class="thinking-box-body thinking-box-body--streaming"
+          >
             <pre class="thinking-raw">{{ thinking }}</pre>
           </div>
         </template>
@@ -30,7 +53,11 @@
       <!-- 正文 -->
       <div class="chat-message-body">
         <!-- 思考区：流式时展开，完成后折叠 -->
-        <div v-if="rawJson" class="patches-box" :class="{ 'patches-box--done': !isStreaming }">
+        <div
+          v-if="rawJson"
+          class="patches-box"
+          :class="{ 'patches-box--done': !isStreaming }"
+        >
           <template v-if="isStreaming">
             <div class="patches-box-header">
               🧠 思考 ⬇
@@ -44,25 +71,53 @@
               <template #title>
                 <span class="patches-box-header">🧠 思考</span>
               </template>
-              <div class="patches-box-body patches-box-body--streaming">{{ rawJson }}</div>
+              <div class="patches-box-body patches-box-body--streaming">
+                {{ rawJson }}
+              </div>
             </el-collapse-item>
           </el-collapse>
         </div>
         <!-- 修改结果摘要 -->
-        <div v-if="editsSummary" class="edits-summary">{{ editsSummary }}</div>
-        <div v-if="content" class="chat-bubble" :class="role === 'user' ? 'chat-bubble--user' : 'chat-bubble--ai'">
+        <div v-if="editsSummary" class="edits-summary">
+          {{ editsSummary }}
+        </div>
+        <div
+          v-if="content"
+          class="chat-bubble"
+          :class="role === 'user' ? 'chat-bubble--user' : 'chat-bubble--ai'"
+        >
           <MarkdownRenderer :content="content" />
         </div>
-        <span v-else-if="isStreaming && !thinking && !rawJson" class="chat-message-placeholder">正在生成...</span>
+        <!-- 引导问题：与回复分档展示（左侧强调竖线 + 次级底色） -->
+        <div v-if="question" class="chat-question">
+          {{ question }}
+        </div>
+        <span
+          v-else-if="isStreaming && !thinking && !rawJson"
+          class="chat-message-placeholder"
+        >正在生成...</span>
       </div>
     </div>
 
     <!-- ME 头像在右侧 -->
-    <div v-if="role === 'user'" class="chat-message-avatar chat-message-avatar--me">Me</div>
+    <div
+      v-if="role === 'user'"
+      class="chat-message-avatar chat-message-avatar--me"
+    >
+      Me
+    </div>
 
-    <div v-if="selectable" class="chat-message-check">
-      <el-icon v-if="selected"><CircleCheck /></el-icon>
-      <span v-else class="check-ring" />
+    <div
+      v-if="selectable"
+      class="chat-message-check"
+    >
+      <el-icon v-if="selected">
+        <CircleCheck />
+      </el-icon>
+      <span
+        v-else
+        class="check-ring"
+      />
     </div>
   </div>
 </template>
@@ -75,6 +130,8 @@ import MarkdownRenderer from '@/components/common/MarkdownRenderer.vue'
 const props = defineProps({
   role: { type: String, default: 'user' },
   content: { type: String, default: '' },
+  /** 引导问题：与 content（本轮回复）分档展示，纯文本 */
+  question: { type: String, default: '' },
   thinking: { type: String, default: '' },
   isStreaming: { type: Boolean, default: false },
   selected: { type: Boolean, default: false },
@@ -99,17 +156,19 @@ const thinkingBodyRef = ref(null)
 const patchesBodyRef = ref(null)
 
 // thinking 内容更新时自动滚动到底部（流式或打字机效果）
+// 必须先 await nextTick 再取 ref：首个 chunk 到达前容器尚未渲染（ref 为 null），
+// 且提前取 ref 会漏掉本次 DOM 更新，导致滚动始终慢一个 chunk、看不到最新内容
 watch(() => props.thinking, async () => {
+  await nextTick()
   if (thinkingBodyRef.value) {
-    await nextTick()
     thinkingBodyRef.value.scrollTop = thinkingBodyRef.value.scrollHeight
   }
 })
 
 // rawJson 内容更新时自动滚动到底部
 watch(() => props.rawJson, async () => {
+  await nextTick()
   if (props.isStreaming && patchesBodyRef.value) {
-    await nextTick()
     patchesBodyRef.value.scrollTop = patchesBodyRef.value.scrollHeight
   }
 })
@@ -148,7 +207,7 @@ watch(() => props.rawJson, async () => {
     border-radius: var(--radius-md);
 
     &:hover {
-      background: rgba(255, 255, 255, 0.04);
+      background: var(--glass-bg-1);
     }
 
     &.selected {
@@ -208,7 +267,7 @@ watch(() => props.rawJson, async () => {
   word-break: break-word;
 
   &--ai {
-    background: rgba(255, 255, 255, 0.06);
+    background: var(--glass-bg-2);
     border-top-left-radius: 4px;
     color: var(--text-regular);
   }
@@ -239,6 +298,20 @@ watch(() => props.rawJson, async () => {
 .chat-message-placeholder {
   color: var(--text-muted);
   font-style: italic;
+}
+
+/* 引导问题：与回复（.chat-bubble）分档，左侧强调竖线 + 次级底色 */
+.chat-question {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--primary);
+  border-radius: 0 8px 8px 0;
+  background: rgba(129, 140, 248, 0.08);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.6;
+  color: var(--text-primary);
+  word-break: break-word;
 }
 
 .chat-message-check {
@@ -309,7 +382,9 @@ watch(() => props.rawJson, async () => {
   max-height: 140px;
   overflow-y: auto;
   padding: 0 12px 8px;
-  scroll-behavior: smooth;
+  // 不使用 scroll-behavior: smooth：流式高频更新时平滑动画会被不断重启，
+  // 导致滚动量始终追不上内容高度，视觉上像「一直停在最上面」
+  overscroll-behavior: contain;
 }
 
 .thinking-raw {

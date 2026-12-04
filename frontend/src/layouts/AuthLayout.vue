@@ -4,8 +4,12 @@
     <div class="auth-brand">
       <div class="auth-brand-content">
         <div class="brand-glow" />
-        <h1 class="brand-title">Novel Agent</h1>
-        <p class="brand-subtitle">AI 驱动的小说创作助手</p>
+        <h1 class="brand-title">
+          Novel Agent
+        </h1>
+        <p class="brand-subtitle">
+          AI 驱动的小说创作助手
+        </p>
         <div class="brand-features">
           <div class="brand-feature">
             <el-icon><EditPen /></el-icon>

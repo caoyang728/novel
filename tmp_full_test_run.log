@@ -1,0 +1,1322 @@
+﻿docker : Using existing test database for alias 'default'...
+At line:15 char:2309
++ ... pgrep\bin'; docker compose exec -T django python manage.py test --kee ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Using existing ...as 'default'...:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+2026-09-28 00:06:11.584 | INFO     | novel_agent.cache_backend:__init__:35 - Redis 连接成功，使用 Redis 缓存
+...2026-09-28 00:06:11.905 | WARNING  | agent.config:clip_config_params:184 - [clip_config_params] 批量场景 volume_detail_e
+xpand 的 max_tokens 128000 超过模型 claude-sonnet-4-20250514 上限 64000，已裁剪至 64000（建议分段生成以防截断）
+.2026-09-28 00:06:11.907 | INFO     | agent.config:clip_config_params:189 - [clip_config_params] max_tokens 200000 → 81
+92（模型 deepseek-chat 硬上限，scene=default）
+....2026-09-28 00:06:11.926 | INFO     | agent.config:clip_config_params:189 - [clip_config_params] max_tokens 200000 →
+ 131072（模型 deepseek-v4-flash 硬上限，scene=None）
+............2026-09-28 00:06:12.391 | INFO     | agent.config:clip_config_params:189 - [clip_config_params] max_tokens 
+100000 → 8192（模型 deepseek-chat 硬上限，scene=outline_build）
+.......2026-09-28 00:06:13.758 | INFO     | agent.config:clip_config_params:189 - [clip_config_params] max_tokens 16000
+ → 8192（模型 deepseek-chat 硬上限，scene=default）
+..2026-09-28 00:06:14.146 | INFO     | agent.config:clip_config_params:189 - [clip_config_params] max_tokens 16000 → 81
+92（模型 deepseek-chat 硬上限，scene=default）
+.2026-09-28 00:06:14.415 | INFO     | agent.config:clip_config_params:189 - [clip_config_params] max_tokens 100000 → 81
+92（模型 deepseek-chat 硬上限，scene=outline_build）
+.2026-09-28 00:06:14.633 | WARNING  | agent.llm_client:_shrink_max_tokens_on_limit_error:488 - [LLMClient] 模型 deepseek-
+v4-flash 输出上限为 131072（厂商报错告知），max_tokens 已由 200000 下调并重试
+.2026-09-28 00:06:14.845 | WARNING  | agent.llm_client:_shrink_max_tokens_on_limit_error:488 - [LLMClient] 模型 deepseek-
+v4-flash 输出上限为 131072（厂商报错告知），max_tokens 已由 200000 下调并重试
+..2026-09-28 00:06:15.271 | WARNING  | agent.llm_client:_shrink_max_tokens_on_limit_error:488 - [LLMClient] 模型 deepseek
+-v4-flash 输出上限为 131072（厂商报错告知），max_tokens 已由 200000 下调并重试
+...2026-09-28 00:06:15.858 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: 
+2026-09-28 00:06:15.860 | WARNING  | agent.llm_client:_on_retry:507 - [LLMClient.invoke] 第 1 次尝试失败: 输出中未找到 JSON 内容
+2026-09-28 00:06:15.860 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: 
+.2026-09-28 00:06:16.042 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: no
+t json
+2026-09-28 00:06:16.043 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: not
+ json
+.2026-09-28 00:06:16.227 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: ba
+d
+2026-09-28 00:06:16.228 | WARNING  | agent.llm_client:_on_retry:507 - [LLMClient.invoke] 第 1 次尝试失败: 输出中未找到 JSON 内容
+2026-09-28 00:06:16.229 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: bad
+.2026-09-28 00:06:16.431 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: ba
+d
+2026-09-28 00:06:16.434 | WARNING  | agent.llm_client:_on_retry:507 - [LLMClient.invoke] 第 1 次尝试失败: 输出中未找到 JSON 内容
+..2026-09-28 00:06:16.791 | WARNING  | agent.llm_client:stream:726 - [LLMClient.stream] 第 1 次尝试失败，1s 后重试: boom-1
+..2026-09-28 00:06:17.141 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: s
+till not json
+2026-09-28 00:06:17.142 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: sti
+ll not json
+..2026-09-28 00:06:17.489 | WARNING  | agent.llm_client:_on_retry:507 - [LLMClient.invoke] 第 1 次尝试失败: 输出被截断（内容不完整）
+.2026-09-28 00:06:17.696 | INFO     | agent.config:clip_config_params:189 - [clip_config_params] max_tokens 16000 → 819
+2（模型 deepseek-chat 硬上限，scene=default）
+2026-09-28 00:06:17.696 | WARNING  | agent.thinking:thinking_kwargs:110 - [thinking] provider=openai model=deepseek-cha
+t 无法关闭思考，level=none 已跳过（保持供应商默认）
+.2026-09-28 00:06:17.899 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: no
+t json
+2026-09-28 00:06:17.901 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: not
+ json
+....2026-09-28 00:06:18.664 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字:
+ bad
+2026-09-28 00:06:18.666 | WARNING  | agent.llm_client:_on_retry:507 - [LLMClient.invoke] 第 1 次尝试失败: 输出中未找到 JSON 内容
+2026-09-28 00:06:18.667 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: bad
+..2026-09-28 00:06:19.061 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: 不
+是 JSON
+2026-09-28 00:06:19.063 | WARNING  | agent.llm_client:_on_retry:507 - [LLMClient.invoke] 第 1 次尝试失败: 输出中未找到 JSON 内容
+......2026-09-28 00:06:20.246 | WARNING  | agent.llm_client:stream:726 - [LLMClient.stream] 第 1 次尝试失败，1s 后重试: timeout
+......2026-09-28 00:06:21.561 | ERROR    | agent.llm_client:log_usage_record:255 - 记录Token使用失败: db down
+.....2026-09-28 00:06:22.558 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字
+: not json
+.......2026-09-28 00:06:23.987 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200
+ 字: bad
+2026-09-28 00:06:23.989 | WARNING  | agent.llm_client:_on_retry:507 - [LLMClient.invoke] 第 1 次尝试失败: 输出中未找到 JSON 内容
+2026-09-28 00:06:23.990 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: bad
+.....2026-09-28 00:06:24.983 | INFO     | agent.config:clip_config_params:189 - [clip_config_params] max_tokens 16000 →
+ 8192（模型 deepseek-chat 硬上限，scene=default）
+2026-09-28 00:06:24.983 | WARNING  | agent.thinking:thinking_kwargs:110 - [thinking] provider=openai model=deepseek-cha
+t 无法关闭思考，level=none 已跳过（保持供应商默认）
+......2026-09-28 00:06:26.158 | ERROR    | agent.llm_sse:generate:360 - [llm_sse] 流式调用异常: boom
+..2026-09-28 00:06:26.544 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: n
+ot a json
+2026-09-28 00:06:26.760 | WARNING  | agent.llm_client:stream_structured:1040 - [LLMClient.stream_structured] JSON 修复子调用
+失败: Missing credentials. Please pass an `api_key`, `workload_identity`, `admin_api_key`, or set the `OPENAI_API_KEY` or
+ `OPENAI_ADMIN_KEY` environment variable.
+2026-09-28 00:06:26.762 | WARNING  | agent.llm_sse:generate:357 - [llm_sse] 解析失败: AI 多次输出格式异常，请重新发送消息或稍后再试
+..........................................................................2026-09-28 00:06:39.790 | WARNING  | apps.cha
+pter.services:_apply_fix:1009 - 修复第1章失败: boom
+.....2026-09-28 00:06:40.864 | WARNING  | apps.chapter.services:audit_chapter:910 - 审核第1章第 1 次失败: boom
+2026-09-28 00:06:40.865 | WARNING  | apps.chapter.services:audit_chapter:910 - 审核第1章第 2 次失败: boom
+2026-09-28 00:06:40.865 | WARNING  | apps.chapter.services:audit_chapter:913 - 审核第1章失败，跳过质量门槛: boom
+.2026-09-28 00:06:41.141 | WARNING  | apps.chapter.services:audit_chapter:910 - 审核第1章第 1 次失败: 返回格式异常: None
+2026-09-28 00:06:41.142 | WARNING  | apps.chapter.services:audit_chapter:910 - 审核第1章第 2 次失败: 返回格式异常: None
+2026-09-28 00:06:41.142 | WARNING  | apps.chapter.services:audit_chapter:913 - 审核第1章失败，跳过质量门槛: 返回格式异常: None
+...2026-09-28 00:06:41.795 | INFO     | apps.chapter.services:auto_verify_fix_loop:1041 - 第1章命中质量门槛（第1轮）：综合评分50低于75；存在1
+条高优先级问题
+2026-09-28 00:06:41.796 | INFO     | apps.chapter.services:auto_verify_fix_loop:1038 - 第1章质量达标（第2轮）：未命中任何门槛
+..2026-09-28 00:06:42.188 | INFO     | apps.chapter.services:auto_verify_fix_loop:1041 - 第1章命中质量门槛（第1轮）：综合评分50低于75；存在1条
+高优先级问题
+2026-09-28 00:06:42.189 | WARNING  | apps.chapter.services:auto_verify_fix_loop:1047 - 第1章修复未产出新内容，保留原文
+.2026-09-28 00:06:42.382 | INFO     | apps.chapter.services:auto_verify_fix_loop:1038 - 第1章质量达标（第1轮）：未命中任何门槛
+.2026-09-28 00:06:42.586 | INFO     | apps.chapter.services:auto_verify_fix_loop:1038 - 第1章质量达标（第1轮）：审核失败，跳过质量门槛
+.................2026-09-28 00:06:46.286 | INFO     | apps.chapter.services:_create_character_trajectories:767 - 创建 1 条
+角色轨迹记录
+..2026-09-28 00:06:46.753 | INFO     | apps.chapter.services:_process_state_updates:577 - 角色动态状态更新完成，更新 1/1 个角色
+.2026-09-28 00:06:47.004 | INFO     | apps.chapter.services:_process_state_updates:577 - 角色动态状态更新完成，更新 1/1 个角色
+.2026-09-28 00:06:47.268 | WARNING  | apps.chapter.services:_fallback_state_only_extract:531 - 降级提取也无法解析状态数据
+.2026-09-28 00:06:47.532 | WARNING  | apps.chapter.services:_fallback_state_only_extract:531 - 降级提取也无法解析状态数据
+.2026-09-28 00:06:47.756 | INFO     | apps.chapter.services:_process_new_characters:634 - 章节定稿发现并创建 1 个新角色（批量索引）
+.2026-09-28 00:06:47.958 | INFO     | apps.chapter.services:_process_state_updates:577 - 角色动态状态更新完成，更新 1/1 个角色
+.2026-09-28 00:06:48.143 | INFO     | apps.chapter.services:_process_timeline_events:690 - 章节定稿提取并创建 1 条时间线事件（批量索引）
+.2026-09-28 00:06:48.358 | WARNING  | apps.chapter.services:extract_and_update_character_states:468 - 角色状态提取第 1/3 次调用失败
+: boom
+2026-09-28 00:06:48.358 | WARNING  | apps.chapter.services:extract_and_update_character_states:468 - 角色状态提取第 2/3 次调用失败:
+ boom
+2026-09-28 00:06:48.358 | WARNING  | apps.chapter.services:extract_and_update_character_states:468 - 角色状态提取第 3/3 次调用失败:
+ boom
+2026-09-28 00:06:48.358 | WARNING  | apps.chapter.services:extract_and_update_character_states:473 - 角色状态提取失败（已重试 2 次，非
+致命）: boom
+.2026-09-28 00:06:48.560 | INFO     | apps.chapter.services:_process_state_updates:577 - 角色动态状态更新完成，更新 1/1 个角色
+2026-09-28 00:06:48.564 | INFO     | apps.chapter.services:_process_new_characters:634 - 章节定稿发现并创建 1 个新角色（批量索引）
+2026-09-28 00:06:48.575 | INFO     | apps.chapter.services:_process_timeline_events:690 - 章节定稿提取并创建 1 条时间线事件（批量索引）
+2026-09-28 00:06:48.580 | INFO     | apps.chapter.services:_create_character_trajectories:767 - 创建 1 条角色轨迹记录
+2026-09-28 00:06:48.581 | INFO     | apps.chapter.services:extract_and_update_character_states:512 - 章节定稿合并提取完成
+..2026-09-28 00:06:48.964 | WARNING  | apps.chapter.services:extract_and_update_character_states:481 - 合并提取返回格式异常，尝试降级为
+旧格式解析: [...]
+.2026-09-28 00:06:49.163 | WARNING  | apps.chapter.services:auto_rewrite_loop:1146 - 重写第1章返回内容为空
+.2026-09-28 00:06:49.341 | WARNING  | apps.chapter.services:auto_rewrite_loop:1148 - 重写第1章失败: boom
+.2026-09-28 00:06:49.528 | INFO     | apps.chapter.services:auto_rewrite_loop:1144 - 第1章重写完成 (第1轮)
+.2026-09-28 00:06:49.710 | INFO     | apps.chapter.services:auto_rewrite_loop:1101 - 第1章评分达标，跳过重写
+.........................................2026-09-28 00:06:53.089 | ERROR    | apps.chapter.services:run:2589 - 章节正文任务 #
+5093 第1章生成失败: 生成为空
+..2026-09-28 00:06:53.555 | INFO     | apps.chapter.services:run:2485 - 章节正文任务 #5095 已非运行中（failed），跳过执行
+.2026-09-28 00:06:53.792 | ERROR    | apps.chapter.services:run:2482 - 章节正文任务不存在: task_id=999999
+..2026-09-28 00:06:54.238 | INFO     | apps.chapter.services:run:2555 - 章节正文任务 #5097 已被停止，退出循环
+..2026-09-28 00:06:54.664 | INFO     | apps.chapter.views:stream:490 - 单章生成 max_tokens=None, model=fake-model
+.2026-09-28 00:06:54.883 | INFO     | apps.chapter.views:stream:490 - 单章生成 max_tokens=None, model=fake-model
+2026-09-28 00:06:54.887 | INFO     | apps.chapter.services:auto_verify_fix_loop:1041 - 第1章命中质量门槛（第1轮）：字数不足，需扩展
+2026-09-28 00:06:54.893 | WARNING  | apps.chapter.services:auto_rewrite_loop:1148 - 重写第1章失败: 未配置 LLM 服务商。请在「LLM 配置」页面添加
+并设置默认模型配置后重试。
+2026-09-28 00:06:54.896 | INFO     | apps.chapter.services:auto_verify_fix_loop:1041 - 第1章命中质量门槛（第2轮）：字数不足，需扩展
+2026-09-28 00:06:54.902 | WARNING  | apps.chapter.services:auto_rewrite_loop:1148 - 重写第1章失败: 未配置 LLM 服务商。请在「LLM 配置」页面添加
+并设置默认模型配置后重试。
+.2026-09-28 00:06:55.136 | INFO     | apps.chapter.views:stream:490 - 单章生成 max_tokens=None, model=fake-model
+2026-09-28 00:06:55.139 | INFO     | apps.chapter.services:auto_verify_fix_loop:1041 - 第1章命中质量门槛（第1轮）：字数不足，需扩展
+2026-09-28 00:06:55.144 | WARNING  | apps.chapter.services:auto_rewrite_loop:1148 - 重写第1章失败: 未配置 LLM 服务商。请在「LLM 配置」页面添加
+并设置默认模型配置后重试。
+2026-09-28 00:06:55.145 | INFO     | apps.chapter.services:auto_verify_fix_loop:1041 - 第1章命中质量门槛（第2轮）：字数不足，需扩展
+2026-09-28 00:06:55.149 | WARNING  | apps.chapter.services:auto_rewrite_loop:1148 - 重写第1章失败: 未配置 LLM 服务商。请在「LLM 配置」页面添加
+并设置默认模型配置后重试。
+2026-09-28 00:06:55.153 | WARNING  | apps.chapter.views:stream:542 - 单章角色状态提取失败（非致命）: boom
+.2026-09-28 00:06:55.362 | INFO     | apps.chapter.views:stream:490 - 单章生成 max_tokens=None, model=fake-model
+2026-09-28 00:06:55.364 | INFO     | apps.chapter.services:auto_verify_fix_loop:1041 - 第2章命中质量门槛（第1轮）：字数不足，需扩展
+2026-09-28 00:06:55.368 | WARNING  | apps.chapter.services:auto_rewrite_loop:1148 - 重写第2章失败: 未配置 LLM 服务商。请在「LLM 配置」页面添加
+并设置默认模型配置后重试。
+2026-09-28 00:06:55.370 | INFO     | apps.chapter.services:auto_verify_fix_loop:1041 - 第2章命中质量门槛（第2轮）：字数不足，需扩展
+2026-09-28 00:06:55.373 | WARNING  | apps.chapter.services:auto_rewrite_loop:1148 - 重写第2章失败: 未配置 LLM 服务商。请在「LLM 配置」页面添加
+并设置默认模型配置后重试。
+.2026-09-28 00:06:55.585 | INFO     | apps.chapter.views:stream:490 - 单章生成 max_tokens=None, model=fake-model
+2026-09-28 00:06:55.587 | INFO     | apps.chapter.services:auto_verify_fix_loop:1041 - 第1章命中质量门槛（第1轮）：字数不足，需扩展
+2026-09-28 00:06:55.591 | WARNING  | apps.chapter.services:auto_rewrite_loop:1148 - 重写第1章失败: 未配置 LLM 服务商。请在「LLM 配置」页面添加
+并设置默认模型配置后重试。
+2026-09-28 00:06:55.593 | INFO     | apps.chapter.services:auto_verify_fix_loop:1041 - 第1章命中质量门槛（第2轮）：字数不足，需扩展
+2026-09-28 00:06:55.596 | WARNING  | apps.chapter.services:auto_rewrite_loop:1148 - 重写第1章失败: 未配置 LLM 服务商。请在「LLM 配置」页面添加
+并设置默认模型配置后重试。
+..2026-09-28 00:06:56.013 | INFO     | apps.chapter.views:stream:490 - 单章生成 max_tokens=None, model=fake-model
+2026-09-28 00:06:56.015 | INFO     | apps.chapter.services:auto_verify_fix_loop:1041 - 第1章命中质量门槛（第1轮）：字数不足，需扩展
+2026-09-28 00:06:56.024 | WARNING  | apps.chapter.services:auto_rewrite_loop:1148 - 重写第1章失败: 未配置 LLM 服务商。请在「LLM 配置」页面添加
+并设置默认模型配置后重试。
+2026-09-28 00:06:56.026 | INFO     | apps.chapter.services:auto_verify_fix_loop:1041 - 第1章命中质量门槛（第2轮）：字数不足，需扩展
+2026-09-28 00:06:56.031 | WARNING  | apps.chapter.services:auto_rewrite_loop:1148 - 重写第1章失败: 未配置 LLM 服务商。请在「LLM 配置」页面添加
+并设置默认模型配置后重试。
+.........2026-09-28 00:06:57.996 | INFO     | apps.chapter.views:post:246 - [章节正文] 已提交任务 task_id=5098, volume=95235, 1-
+2
+............2026-09-28 00:07:00.522 | ERROR    | apps.chapter.views:generate:750 - 流式拆分章节失败: boom
+...................................2026-09-28 00:07:07.923 | INFO     | apps.chapter.views:post:184 - [章节概述] 已提交任务 task
+_id=5101, volume=95286
+.2026-09-28 00:07:08.130 | INFO     | apps.chapter.views:post:184 - [章节概述] 已提交任务 task_id=5102, volume=95287
+.........2026-09-28 00:07:10.052 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第1幕第1/1批：[1, 2]
+2026-09-28 00:07:10.063 | WARNING  | apps.chapter.services:_generate_chunk:2231 - 章节概述产出不足（第1幕，第1次）：生成了越界章节号：[9]，重试
+2026-09-28 00:07:10.067 | WARNING  | apps.chapter.services:_generate_chunk:2231 - 章节概述产出不足（第1幕，第2次）：未生成任何章节概述，重试
+2026-09-28 00:07:10.082 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第2幕第1/1批：[3, 4]
+.2026-09-28 00:07:10.323 | WARNING  | apps.chapter.services:resolve_acts:2069 - 卷 #95297 未解析出段落组结构，退化为整卷一次调用（章节数=3）
+2026-09-28 00:07:10.330 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第1幕第1/1批：[1, 2, 3]
+2026-09-28 00:07:10.342 | WARNING  | apps.chapter.services:_generate_chunk:2231 - 章节概述产出不足（第1幕，第1次）：产出章节数不足，仍缺 [2, 3]，重
+试
+2026-09-28 00:07:10.352 | WARNING  | apps.chapter.services:_generate_chunk:2231 - 章节概述产出不足（第1幕，第2次）：产出章节数不足，仍缺 [3]，重试
+.2026-09-28 00:07:10.606 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第1幕第1/1批：[1, 2]
+2026-09-28 00:07:10.629 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第2幕第1/1批：[3, 4]
+.2026-09-28 00:07:10.878 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第1幕第1/1批：[1, 2]
+2026-09-28 00:07:10.883 | WARNING  | apps.chapter.services:_generate_chunk:2231 - 章节概述产出不足（第1幕，第1次）：未生成任何章节概述，重试
+2026-09-28 00:07:10.886 | WARNING  | apps.chapter.services:_generate_chunk:2231 - 章节概述产出不足（第1幕，第2次）：未生成任何章节概述，重试
+2026-09-28 00:07:10.889 | ERROR    | apps.chapter.services:run:1992 - 章节概述任务 #5107 第1幕生成失败: 未生成任何章节概述
+.2026-09-28 00:07:11.091 | WARNING  | apps.chapter.services:resolve_acts:2069 - 卷 #95300 未解析出段落组结构，退化为整卷一次调用（章节数=2）
+2026-09-28 00:07:11.104 | WARNING  | apps.chapter.services:resolve_acts:2069 - 卷 #95300 未解析出段落组结构，退化为整卷一次调用（章节数=2）
+2026-09-28 00:07:11.110 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第1幕第1/1批：[1, 2]
+.2026-09-28 00:07:11.355 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第1幕第1/1批：[1, 2]
+2026-09-28 00:07:11.380 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第2幕第1/1批：[3, 4]
+.2026-09-28 00:07:11.623 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第1幕第1/1批：[1, 2]
+2026-09-28 00:07:11.627 | WARNING  | apps.chapter.services:_generate_chunk:2236 - 第1幕生成异常（第1次）: boom
+2026-09-28 00:07:11.630 | WARNING  | apps.chapter.services:_generate_chunk:2236 - 第1幕生成异常（第2次）: boom
+2026-09-28 00:07:11.632 | WARNING  | apps.chapter.services:_generate_chunk:2236 - 第1幕生成异常（第3次）: boom
+2026-09-28 00:07:11.633 | ERROR    | apps.chapter.services:run:1992 - 章节概述任务 #5110 第1幕生成失败: boom
+.2026-09-28 00:07:11.843 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第1幕第1/1批：[1, 2]
+2026-09-28 00:07:11.855 | WARNING  | apps.chapter.services:_generate_chunk:2231 - 章节概述产出不足（第1幕，第1次）：产出章节数不足，仍缺 [2]，重试
+2026-09-28 00:07:11.858 | WARNING  | apps.chapter.services:_generate_chunk:2231 - 章节概述产出不足（第1幕，第2次）：未生成任何章节概述，重试
+2026-09-28 00:07:11.868 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第2幕第1/1批：[3, 4]
+.2026-09-28 00:07:12.078 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第1幕第1/1批：[1, 2]
+2026-09-28 00:07:12.087 | WARNING  | apps.chapter.services:_generate_chunk:2231 - 章节概述产出不足（第1幕，第1次）：产出章节数不足，仍缺 [2]，重试
+2026-09-28 00:07:12.101 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第2幕第1/1批：[3, 4]
+.2026-09-28 00:07:12.309 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第1幕第1/1批：[1, 2]
+2026-09-28 00:07:12.313 | WARNING  | apps.chapter.services:_generate_chunk:2231 - 章节概述产出不足（第1幕，第1次）：未生成任何章节概述，重试
+2026-09-28 00:07:12.333 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第2幕第1/1批：[3, 4]
+.2026-09-28 00:07:12.532 | INFO     | apps.chapter.services:run:1905 - 章节概述任务 #5114 已非运行中（completed），跳过执行
+.2026-09-28 00:07:12.735 | ERROR    | apps.chapter.services:run:1902 - 章节概述任务不存在: task_id=999999
+.2026-09-28 00:07:13.016 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第1幕第1/1批：[1, 2]
+2026-09-28 00:07:13.044 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第2幕第1/1批：[3, 4]
+.2026-09-28 00:07:13.304 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第2幕第1/1批：[3, 4]
+.2026-09-28 00:07:13.540 | WARNING  | apps.chapter.services:resolve_acts:2069 - 卷 #95310 未解析出段落组结构，退化为整卷一次调用（章节数=5）
+2026-09-28 00:07:13.548 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第1幕第1/2批：[1, 2, 3]
+2026-09-28 00:07:13.566 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第1幕第2/2批：[4, 5]
+.2026-09-28 00:07:13.849 | INFO     | apps.chapter.services:generate_act:2166 - 章节概述第1幕第1/1批：[1, 2]
+2026-09-28 00:07:13.893 | INFO     | apps.chapter.services:run:1952 - 章节概述任务 #5118 已被停止，退出循环
+...................2026-09-28 00:07:18.000 | ERROR    | apps.chapter.views:stream:401 - 批量章节修复失败: boom
+..2026-09-28 00:07:18.537 | ERROR    | apps.chapter.views:stream:319 - 批量章节校验失败: boom
+...........................2026-09-28 00:07:24.446 | ERROR    | apps.chapter.views:stream:1140 - 第1批审阅失败: boom
+.2026-09-28 00:07:24.640 | WARNING  | apps.chapter.views:stream:1133 - 第1批审阅解析失败
+..............................2026-09-28 00:07:31.327 | INFO     | apps.graph.services:build_trajectories_for_character
+s:248 - graph.build_trajectories: 项目 143243 生成 1 条轨迹边
+..2026-09-28 00:07:31.710 | INFO     | apps.graph.services:build_trajectories_for_characters:248 - graph.build_trajecto
+ries: 项目 143245 生成 0 条轨迹边
+...............2026-09-28 00:07:34.722 | WARNING  | apps.characters.views:_validate_field_length:208 - 优化保存: 字段 'relati
+onships' JSON超长(11890字符)，已清空
+.2026-09-28 00:07:34.937 | WARNING  | apps.characters.views:_validate_field_length:199 - 优化保存: 字段 'content' 值超长(3000字符)
+，已截断至2000字符
+.2026-09-28 00:07:35.116 | WARNING  | apps.characters.views:_validate_field_length:199 - 优化保存: 字段 'content' 值超长(3000字符)
+，已截断至2000字符
+..........2026-09-28 00:07:37.003 | WARNING  | apps.characters.views:_apply_relationship_change:554 - 优化保存: 无法解析关系字符串 '
+无法解析的关系'，跳过
+...................................2026-09-28 00:07:43.215 | WARNING  | apps.characters.views:_post_process_optimize:97
+6 - 优化后处理: 无法从 LLM 输出解析 JSON 数组，返回空结果
+..2026-09-28 00:07:43.220 | WARNING  | apps.characters.views:_post_process_optimize:976 - 优化后处理: 无法从 LLM 输出解析 JSON 数组，返
+回空结果
+.2026-09-28 00:07:43.223 | WARNING  | apps.characters.views:_post_process_optimize:976 - 优化后处理: 无法从 LLM 输出解析 JSON 数组，返回
+空结果
+..................................................2026-09-28 00:07:45.694 | WARNING  | apps.characters.constants:normal
+ize_relationship_type:49 - 未知关系类型 '未知类型'，归一化为 '其他'
+......................2026-09-28 00:07:48.938 | WARNING  | apps.characters.services:_run_shard:389 - [character_extract
+] 第 1 个分片失败: boom
+2026-09-28 00:07:48.939 | WARNING  | apps.characters.services:_run_shard:389 - [character_extract] 第 2 个分片失败: boom
+....2026-09-28 00:07:48.959 | WARNING  | apps.characters.services:_run_shard:389 - [character_extract] 第 2 个分片失败: boom
+.................2026-09-28 00:07:49.021 | WARNING  | apps.characters.services:parse_shard_output:214 - [character_extr
+act] LLM 输出中未找到 JSON 对象, 前200字: 毫无 JSON 的输出
+2026-09-28 00:07:49.021 | WARNING  | apps.characters.services:parse_shard_output:220 - [character_extract] JSON 解析失败: E
+xpecting property name enclosed in double quotes: line 1 column 32 (char 31), 前200字: {"characters": [{"name": "张三", 无效}
+]}
+2026-09-28 00:07:49.022 | WARNING  | apps.characters.services:parse_shard_output:220 - [character_extract] JSON 解析失败: E
+xpecting ':' delimiter: line 1 column 15 (char 14), 前200字: {"characters" 不是合法 JSON}
+...................2026-09-28 00:07:51.518 | INFO     | novel_agent.cache_backend:__init__:35 - Redis 连接成功，使用 Redis 缓存
+..........2026-09-28 00:07:53.435 | WARNING  | apps.characters.services:parse_shard_output:214 - [character_extract] LL
+M 输出中未找到 JSON 对象, 前200字: 没有数组
+.2026-09-28 00:07:53.662 | INFO     | novel_agent.cache_backend:__init__:35 - Redis 连接成功，使用 Redis 缓存
+..................2026-09-28 00:07:57.171 | WARNING  | apps.characters.views:post:1179 - 优化保存: 未找到角色 '不存在的角色'
+.......2026-09-28 00:07:58.624 | ERROR    | apps.characters.views:post:955 - [CHARACTER] 角色检测失败: boom
+...2026-09-28 00:07:59.211 | ERROR    | apps.characters.views:post:798 - [CHARACTER] 角色生成失败: boom
+...2026-09-28 00:07:59.773 | ERROR    | apps.characters.views:post:1043 - [CHARACTER] 角色优化失败: boom
+..2026-09-28 00:08:00.139 | WARNING  | apps.characters.views:_post_process_optimize:976 - 优化后处理: 无法从 LLM 输出解析 JSON 数组，返
+回空结果
+..2026-09-28 00:08:00.506 | ERROR    | apps.characters.views:post:861 - [CHARACTER] 角色润色失败: boom
+.............2026-09-28 00:08:02.972 | INFO     | apps.chapter.tasks:run_chapter_content_task:48 - [apps.chapter] 开始章节正
+文任务 task_id=456
+.2026-09-28 00:08:02.976 | INFO     | apps.chapter.tasks:run_chapter_summary_task:30 - [apps.chapter] 开始章节概述任务 task_id=
+123
+..2026-09-28 00:08:03.367 | WARNING  | apps.generation.tasks:reap_stale_generation_tasks:34 - [apps.generation] 本次回收僵死任
+务: {'reaped': 1, 'task_ids': [1]}
+.2026-09-28 00:08:03.579 | WARNING  | apps.generation.services:reap_stale_tasks:379 - [apps.generation] 回收僵死任务 1 个: [51
+21]
+2026-09-28 00:08:03.580 | WARNING  | apps.generation.tasks:reap_stale_generation_tasks:34 - [apps.generation] 本次回收僵死任务:
+ {'reaped': 1, 'task_ids': [5121]}
+....2026-09-28 00:08:04.396 | WARNING  | apps.generation.tasks:revoke_stale_celery_tasks:56 - [apps.generation] 撤销 Cele
+ry 任务失败 celery-old: boom
+..................2026-09-28 00:08:09.940 | ERROR    | apps.generation.services:enqueue:205 - [apps.generation] 提交任务失败 
+task_id=5148: broker down
+..................2026-09-28 00:08:17.228 | WARNING  | apps.generation.services:reap_stale_tasks:379 - [apps.generation
+] 回收僵死任务 1 个: [5166]
+.......................................2026-09-28 00:08:26.820 | INFO     | apps.graph.services:build_trajectories_for_
+characters:248 - graph.build_trajectories: 项目 143510 生成 0 条轨迹边
+2026-09-28 00:08:26.821 | INFO     | apps.graph.services:rebuild_project:299 - graph.rebuild_project: 项目 143510 图谱重建完成，
+共 0 个角色 / 1 个时间线事件
+.2026-09-28 00:08:27.032 | INFO     | apps.graph.services:build_trajectories_for_characters:248 - graph.build_trajector
+ies: 项目 143511 生成 0 条轨迹边
+2026-09-28 00:08:27.032 | INFO     | apps.graph.services:rebuild_project:299 - graph.rebuild_project: 项目 143511 图谱重建完成，
+共 0 个角色 / 0 个时间线事件
+.2026-09-28 00:08:27.270 | INFO     | apps.graph.services:build_trajectories_for_characters:248 - graph.build_trajector
+ies: 项目 143512 生成 0 条轨迹边
+2026-09-28 00:08:27.271 | INFO     | apps.graph.services:rebuild_project:299 - graph.rebuild_project: 项目 143512 图谱重建完成，
+共 0 个角色 / 1 个时间线事件
+..2026-09-28 00:08:27.654 | WARNING  | apps.graph.services:sync_character:28 - graph.sync_character: 角色 32606 已删除，跳过
+.................................2026-09-28 00:08:34.530 | INFO     | apps.graph.services:build_trajectories_for_charac
+ters:248 - graph.build_trajectories: 项目 143547 生成 1 条轨迹边
+2026-09-28 00:08:34.540 | INFO     | apps.graph.services:build_trajectories_for_characters:248 - graph.build_trajectori
+es: 项目 143547 生成 1 条轨迹边
+.2026-09-28 00:08:34.744 | INFO     | apps.graph.services:build_trajectories_for_characters:248 - graph.build_trajector
+ies: 项目 143548 生成 1 条轨迹边
+.2026-09-28 00:08:34.973 | INFO     | apps.graph.services:build_trajectories_for_characters:248 - graph.build_trajector
+ies: 项目 143549 生成 0 条轨迹边
+.2026-09-28 00:08:35.168 | INFO     | apps.graph.services:build_trajectories_for_characters:248 - graph.build_trajector
+ies: 项目 143550 生成 1 条轨迹边
+.2026-09-28 00:08:35.367 | INFO     | apps.graph.services:build_trajectories_for_characters:248 - graph.build_trajector
+ies: 项目 143551 生成 0 条轨迹边
+.2026-09-28 00:08:35.577 | INFO     | apps.graph.tasks:delete_project_graph_task:104 - delete_project_graph: 项目 143552 
+清理图谱 （节点 1 / 边 1）
+.2026-09-28 00:08:35.796 | INFO     | apps.graph.tasks:delete_project_graph_task:104 - delete_project_graph: 项目 143554 
+清理图谱 （节点 0 / 边 0）
+......2026-09-28 00:08:36.051 | WARNING  | apps.knowledge.embedder:align_dimension:57 - Embedding 维度 3 小于向量列维度 1024，写入向
+量库将失败，请更换 Embedding 模型或迁移向量列
+...2026-09-28 00:08:36.069 | INFO     | apps.knowledge.embedder:__init__:123 - Embedding API 已初始化: model=m, base_url=ht
+tp://api
+.2026-09-28 00:08:36.073 | INFO     | apps.knowledge.embedder:__init__:123 - Embedding API 已初始化: model=m, base_url=http
+://api
+2026-09-28 00:08:36.073 | WARNING  | apps.knowledge.embedder:align_dimension:57 - Embedding 维度 1 小于向量列维度 1024，写入向量库将失败，
+请更换 Embedding 模型或迁移向量列
+2026-09-28 00:08:36.073 | WARNING  | apps.knowledge.embedder:align_dimension:57 - Embedding 维度 1 小于向量列维度 1024，写入向量库将失败，
+请更换 Embedding 模型或迁移向量列
+.2026-09-28 00:08:36.076 | INFO     | apps.knowledge.embedder:__init__:123 - Embedding API 已初始化: model=m, base_url=http
+://api
+2026-09-28 00:08:36.076 | WARNING  | apps.knowledge.embedder:align_dimension:57 - Embedding 维度 2 小于向量列维度 1024，写入向量库将失败，
+请更换 Embedding 模型或迁移向量列
+....2026-09-28 00:08:36.112 | WARNING  | apps.knowledge.embedder:_create_legacy:265 - Docker Embedding 服务不可用 (unavailab
+le)，fallback 到 Embedding API
+....2026-09-28 00:08:36.150 | INFO     | apps.knowledge.embedder:__init__:88 - Docker Embedding 服务已连接: http://embedding
+:8000/embed (model=test)
+.2026-09-28 00:08:36.153 | INFO     | apps.knowledge.embedder:__init__:88 - Docker Embedding 服务已连接: http://embedding:80
+00/embed (model=test)
+2026-09-28 00:08:36.154 | WARNING  | apps.knowledge.embedder:align_dimension:57 - Embedding 维度 1 小于向量列维度 1024，写入向量库将失败，
+请更换 Embedding 模型或迁移向量列
+2026-09-28 00:08:36.154 | WARNING  | apps.knowledge.embedder:align_dimension:57 - Embedding 维度 1 小于向量列维度 1024，写入向量库将失败，
+请更换 Embedding 模型或迁移向量列
+2026-09-28 00:08:36.154 | WARNING  | apps.knowledge.embedder:align_dimension:57 - Embedding 维度 1 小于向量列维度 1024，写入向量库将失败，
+请更换 Embedding 模型或迁移向量列
+.2026-09-28 00:08:36.157 | INFO     | apps.knowledge.embedder:__init__:88 - Docker Embedding 服务已连接: http://embedding:80
+00/embed (model=test)
+2026-09-28 00:08:36.157 | WARNING  | apps.knowledge.embedder:align_dimension:57 - Embedding 维度 3 小于向量列维度 1024，写入向量库将失败，
+请更换 Embedding 模型或迁移向量列
+..2026-09-28 00:08:36.172 | INFO     | apps.knowledge.embedder:_create_from_config:192 - Embedding 已由用户配置关闭
+..2026-09-28 00:08:36.177 | DEBUG    | apps.knowledge.embedder:_load_user_config:240 - 读取 DB Embedding 配置失败 (DB error)，
+使用环境变量
+..2026-09-28 00:08:36.183 | DEBUG    | apps.knowledge.embedder:_load_user_config:237 - 从 DB 加载 Embedding 配置: mode=api_o
+nly
+.2026-09-28 00:08:36.186 | INFO     | apps.knowledge.embedder:_create_from_config:192 - Embedding 已由用户配置关闭
+2026-09-28 00:08:36.186 | INFO     | apps.knowledge.embedder:_create_from_config:192 - Embedding 已由用户配置关闭
+.2026-09-28 00:08:36.188 | INFO     | apps.knowledge.embedder:_create_from_config:192 - Embedding 已由用户配置关闭
+.2026-09-28 00:08:36.190 | WARNING  | apps.knowledge.embedder:_create_from_config:212 - 未知的 Embedding 模式: bogus，使用默认 Do
+cker -> API 兜底
+.2026-09-28 00:08:36.205 | WARNING  | apps.knowledge.embedder:embed:160 - Embedding primary 失败 (primary error)，切换到 fall
+back
+.2026-09-28 00:08:36.208 | WARNING  | apps.knowledge.embedder:embed:160 - Embedding API 失败 (timeout)，切换到 Docker
+.2026-09-28 00:08:36.212 | WARNING  | apps.knowledge.embedder:embed_batch:167 - Embedding primary 批量失败 (service down)，切
+换到 fallback
+.....2026-09-28 00:08:36.834 | DEBUG    | apps.knowledge.client:ensure_vector_extension:21 - PostgreSQL vector extensio
+n 已就绪
+2026-09-28 00:08:36.837 | INFO     | apps.knowledge.client:ensure_backend_ready:49 - 知识库后端（PG+pgvector）已就绪
+.2026-09-28 00:08:37.489 | DEBUG    | apps.knowledge.indexer:index_chapter:252 - 章节 136057 索引完成: 1 个段落
+...2026-09-28 00:08:38.036 | INFO     | apps.knowledge.indexer:rebuild_project:574 - 开始重建项目 143563 的知识库索引
+2026-09-28 00:08:38.037 | INFO     | apps.knowledge.indexer:rebuild_project:578 -   已清除旧记录: 0 条
+2026-09-28 00:08:38.039 | INFO     | apps.knowledge.indexer:rebuild_project:592 -   大纲已索引: 0 条
+2026-09-28 00:08:38.041 | INFO     | apps.knowledge.indexer:rebuild_project:602 -   世界观不存在, 跳过
+2026-09-28 00:08:38.043 | INFO     | apps.knowledge.indexer:rebuild_project:607 -   角色已索引: 0 条
+2026-09-28 00:08:38.049 | DEBUG    | apps.knowledge.indexer:index_chapter:252 - 章节 136058 索引完成: 1 个段落
+2026-09-28 00:08:38.049 | INFO     | apps.knowledge.indexer:rebuild_project:614 -   章节已索引: 1 条
+2026-09-28 00:08:38.051 | INFO     | apps.knowledge.indexer:rebuild_project:618 -   时间线事件已索引: 0 条
+2026-09-28 00:08:38.051 | INFO     | apps.knowledge.indexer:rebuild_project:619 - 项目 143563 知识库重建完成, 共 1 条记录
+.2026-09-28 00:08:38.247 | DEBUG    | apps.knowledge.indexer:index_chapter:252 - 章节 136060 索引完成: 1 个段落
+..2026-09-28 00:08:38.628 | WARNING  | apps.knowledge.indexer:_embed_batch_safe:473 - 批量获取 embedding 失败: boom
+.........................................2026-09-28 00:08:46.645 | WARNING  | apps.knowledge.tasks:delete_chapter_task:
+156 - delete_chapter: 章节 999999 已不存在，按元数据清理
+.2026-09-28 00:08:46.870 | WARNING  | apps.knowledge.tasks:delete_character_task:115 - delete_character: 角色 999999 已不存在
+，按元数据清理
+.2026-09-28 00:08:47.078 | WARNING  | apps.knowledge.tasks:delete_outline_task:61 - delete_outline: 大纲 999999 已不存在，按元数据
+清理
+.2026-09-28 00:08:47.262 | DEBUG    | apps.knowledge.indexer:index_chapter:252 - 章节 136067 索引完成: 1 个段落
+2026-09-28 00:08:47.268 | INFO     | apps.knowledge.tasks:delete_project_knowledge_task:214 - delete_project_knowledge:
+ 项目 143610 清理 1 条向量记录
+.2026-09-28 00:08:47.457 | WARNING  | apps.knowledge.tasks:delete_timeline_event_task:183 - delete_timeline_event: 事件 9
+99999 已不存在，按元数据清理
+.2026-09-28 00:08:47.656 | WARNING  | apps.knowledge.tasks:delete_worldview_task:88 - delete_worldview: 世界观 999999 已不存在
+，按元数据清理
+.......2026-09-28 00:08:48.954 | INFO     | apps.graph.services:build_trajectories_for_characters:248 - graph.build_tra
+jectories: 项目 143620 生成 1 条轨迹边
+.2026-09-28 00:08:49.180 | INFO     | apps.graph.services:build_trajectories_for_characters:248 - graph.build_trajector
+ies: 项目 143621 生成 1 条轨迹边
+.2026-09-28 00:08:49.409 | INFO     | apps.graph.services:build_trajectories_for_characters:248 - graph.build_trajector
+ies: 项目 143622 生成 2 条轨迹边
+2026-09-28 00:08:49.424 | INFO     | apps.graph.services:build_trajectories_for_characters:248 - graph.build_trajectori
+es: 项目 143622 生成 1 条轨迹边
+..2026-09-28 00:08:49.930 | DEBUG    | apps.knowledge.indexer:index_chapter:252 - 章节 136068 索引完成: 1 个段落
+2026-09-28 00:08:49.935 | INFO     | apps.knowledge.reranker:_create_from_config:156 - Rerank 已由用户配置关闭
+.2026-09-28 00:08:50.178 | INFO     | apps.knowledge.indexer:rebuild_project:574 - 开始重建项目 143625 的知识库索引
+2026-09-28 00:08:50.180 | INFO     | apps.knowledge.indexer:rebuild_project:578 -   已清除旧记录: 0 条
+2026-09-28 00:08:50.184 | INFO     | apps.knowledge.indexer:rebuild_project:592 -   大纲已索引: 0 条
+2026-09-28 00:08:50.186 | INFO     | apps.knowledge.indexer:rebuild_project:602 -   世界观不存在, 跳过
+2026-09-28 00:08:50.187 | INFO     | apps.knowledge.indexer:rebuild_project:607 -   角色已索引: 0 条
+2026-09-28 00:08:50.193 | DEBUG    | apps.knowledge.indexer:index_chapter:252 - 章节 136069 索引完成: 1 个段落
+2026-09-28 00:08:50.193 | INFO     | apps.knowledge.indexer:rebuild_project:614 -   章节已索引: 1 条
+2026-09-28 00:08:50.195 | INFO     | apps.knowledge.indexer:rebuild_project:618 -   时间线事件已索引: 0 条
+2026-09-28 00:08:50.196 | INFO     | apps.knowledge.indexer:rebuild_project:619 - 项目 143625 知识库重建完成, 共 1 条记录
+.2026-09-28 00:08:50.212 | INFO     | apps.knowledge.reranker:__init__:72 - Rerank API 已初始化: model=test_model, base_url
+=http://api
+.2026-09-28 00:08:50.215 | INFO     | apps.knowledge.reranker:__init__:72 - Rerank API 已初始化: model=m, base_url=http://a
+pi
+.....2026-09-28 00:08:50.247 | INFO     | apps.knowledge.reranker:__init__:43 - Docker Rerank 服务已连接: http://rerank:8000
+/rerank (model=test)
+.2026-09-28 00:08:50.251 | INFO     | apps.knowledge.reranker:__init__:43 - Docker Rerank 服务已连接: http://rerank:8000/rer
+ank (model=test)
+.2026-09-28 00:08:50.267 | WARNING  | apps.knowledge.reranker:rerank:124 - Rerank primary 失败 (primary error)，切换到 fallba
+ck
+.2026-09-28 00:08:50.271 | WARNING  | apps.knowledge.reranker:rerank:124 - Rerank primary_name 失败 (timeout)，切换到 fallbac
+k_name
+...2026-09-28 00:08:50.293 | INFO     | apps.knowledge.reranker:_create_from_config:156 - Rerank 已由用户配置关闭
+..2026-09-28 00:08:50.302 | INFO     | apps.knowledge.reranker:_create_from_config:156 - Rerank 已由用户配置关闭
+..2026-09-28 00:08:50.310 | DEBUG    | apps.knowledge.reranker:_load_user_config:201 - 读取 DB Rerank 配置失败 (DB error)，默认关
+闭
+.2026-09-28 00:08:50.312 | INFO     | apps.knowledge.reranker:_create_from_config:156 - Rerank 已由用户配置关闭
+2026-09-28 00:08:50.312 | INFO     | apps.knowledge.reranker:_create_from_config:156 - Rerank 已由用户配置关闭
+.2026-09-28 00:08:50.315 | INFO     | apps.knowledge.reranker:_create_from_config:156 - Rerank 已由用户配置关闭
+.2026-09-28 00:08:50.316 | WARNING  | apps.knowledge.reranker:_create_from_config:175 - 未知的 Rerank 模式: bogus_mode，默认关闭
+...........................................2026-09-28 00:08:55.866 | ERROR    | apps.llm.views:get:156 - 请求日志查询报错: boom
+.2026-09-28 00:08:56.103 | INFO     | apps.llm.management.commands.backfill_failure_meta:handle:63 - [backfill_failure_
+meta] 最终失败标记 3 条 / 失败原因 2 条
+2026-09-28 00:08:56.120 | INFO     | apps.llm.management.commands.backfill_failure_meta:handle:63 - [backfill_failure_m
+eta] 最终失败标记 3 条 / 失败原因 0 条
+.2026-09-28 00:08:56.336 | INFO     | apps.llm.management.commands.backfill_failure_meta:handle:63 - [backfill_failure_
+meta] 最终失败标记 0 条 / 失败原因 0 条
+.2026-09-28 00:08:56.567 | INFO     | apps.llm.management.commands.backfill_failure_meta:handle:63 - [backfill_failure_
+meta] 最终失败标记 1 条 / 失败原因 0 条
+..2026-09-28 00:08:57.069 | INFO     | apps.llm.management.commands.backfill_failure_meta:handle:63 - [backfill_failure
+_meta] 最终失败标记 1 条 / 失败原因 4 条
+.2026-09-28 00:08:57.382 | INFO     | apps.llm.tasks:cleanup_request_logs:24 - [apps.llm] 清理过期请求日志: deleted=1, retentio
+n_days=30
+.2026-09-28 00:08:57.618 | INFO     | apps.llm.tasks:cleanup_request_logs:24 - [apps.llm] 清理过期请求日志: deleted=0, retentio
+n_days=30
+.2026-09-28 00:08:57.858 | INFO     | apps.llm.tasks:cleanup_request_logs:24 - [apps.llm] 清理过期请求日志: deleted=1, retentio
+n_days=30
+......2026-09-28 00:08:59.159 | ERROR    | apps.llm.views:get:101 - 失败分析聚合报错: boom
+........................................2026-09-28 00:09:08.487 | ERROR    | apps.llm.management.commands.migrate_token
+_usage:_report_verification:223 - [migrate_token_usage] 校验不一致: ['行数: 源 3 ≠ 新 1', 'SUM(total_tokens): 源 300 ≠ 新 100', 'S
+UM(cost): 源 0.0300 ≠ 新 0.0100']
+...2026-09-28 00:09:09.106 | ERROR    | apps.llm.management.commands.migrate_token_usage:_report_verification:223 - [mi
+grate_token_usage] 校验不一致: ['SUM(total_tokens): 源 100 ≠ 新 5', 'SUM(cost): 源 0.0100 ≠ 新 0.0001']
+.2026-09-28 00:09:09.135 | INFO     | agent.config:clip_config_params:189 - [clip_config_params] max_tokens 5000 → 1000
+（模型 test-clip-model 硬上限，scene=None）
+......2026-09-28 00:09:09.390 | ERROR    | apps.llm.views:delete:249 - 删除服务商预设报错: boom
+..2026-09-28 00:09:09.776 | ERROR    | apps.llm.views:get:176 - 读取服务商预设报错: boom
+........2026-09-28 00:09:11.288 | ERROR    | apps.llm.views:post:206 - 新增服务商预设报错: boom
+2026-09-28 00:09:11.291 | ERROR    | apps.llm.views:put:237 - 更新服务商预设报错: boom
+...........2026-09-28 00:09:11.921 | INFO     | apps.llm.management.commands.seed_provider_presets:handle:87 - seed_pro
+vider_presets 完成: presets(+8/~0) models(+21/~0)
+2026-09-28 00:09:11.980 | INFO     | apps.llm.management.commands.seed_provider_presets:handle:87 - seed_provider_prese
+ts 完成: presets(+0/~8) models(+0/~21)
+.2026-09-28 00:09:12.065 | INFO     | apps.llm.management.commands.seed_provider_presets:handle:87 - seed_provider_pres
+ets 完成: presets(+8/~0) models(+21/~0)
+2026-09-28 00:09:12.127 | INFO     | apps.llm.management.commands.seed_provider_presets:handle:87 - seed_provider_prese
+ts 完成: presets(+0/~8) models(+0/~21)
+.2026-09-28 00:09:12.198 | INFO     | apps.llm.management.commands.seed_provider_presets:handle:87 - seed_provider_pres
+ets 完成: presets(+8/~0) models(+21/~0)
+2026-09-28 00:09:12.271 | INFO     | apps.llm.management.commands.seed_provider_presets:handle:87 - seed_provider_prese
+ts 完成: presets(+8/~0) models(+21/~0)
+......2026-09-28 00:09:13.472 | ERROR    | apps.llm.views:get:128 - 按任务聚合报错: boom
+...............2026-09-28 00:09:14.855 | ERROR    | apps.note.views:_build_note:174 - 流式整理失败: 未解析到正文内容, raw=bad
+.....2026-09-28 00:09:15.816 | ERROR    | agent.llm_sse:generate:360 - [llm_sse] 流式调用异常: boom
+.........................................................2026-09-28 00:09:19.130 | WARNING  | apps.outline.views:_apply
+_patches:95 - [OUTLINE] Patch多处匹配(2次): old_snippet=重复...
+.2026-09-28 00:09:19.132 | WARNING  | apps.outline.views:_apply_patches:91 - [OUTLINE] Patch未匹配: old_snippet=不存在...
+...............2026-09-28 00:09:22.268 | INFO     | apps.worldview.services:soft_delete_outline:46 - [级联软删] 大纲 v1 及其卷版本
+打标删除
+.2026-09-28 00:09:22.496 | INFO     | apps.worldview.services:soft_delete_outline:46 - [级联软删] 大纲 v1 及其卷版本打标删除
+.......2026-09-28 00:09:24.375 | INFO     | apps.outline.services:cleanup_versions:109 - [大纲清理] 项目 143685 物理删除大纲版本：[1]（
+保留 v3，含下游数据，世界观不受影响）
+.2026-09-28 00:09:24.684 | INFO     | apps.outline.services:cleanup_versions:109 - [大纲清理] 项目 143686 物理删除大纲版本：[1]（保留 v3，
+含下游数据，世界观不受影响）
+.2026-09-28 00:09:24.976 | INFO     | apps.outline.services:cleanup_versions:109 - [大纲清理] 项目 143687 物理删除大纲版本：[1]（保留 v3，
+含下游数据，世界观不受影响）
+.2026-09-28 00:09:25.224 | INFO     | apps.outline.services:cleanup_versions:109 - [大纲清理] 项目 143688 物理删除大纲版本：[1]（保留 v3，
+含下游数据，世界观不受影响）
+.2026-09-28 00:09:25.450 | INFO     | apps.outline.services:cleanup_versions:109 - [大纲清理] 项目 143689 物理删除大纲版本：[1]（保留 v3，
+含下游数据，世界观不受影响）
+........2026-09-28 00:09:27.076 | WARNING  | agent.llm_sse:generate:357 - [llm_sse] 解析失败: AI 多次输出格式异常，请重新发送消息或稍后再试
+..................2026-09-28 00:09:30.652 | INFO     | apps.worldview.services:soft_delete_outline:46 - [级联软删] 大纲 v1 及其
+卷版本打标删除
+.2026-09-28 00:09:30.852 | INFO     | apps.worldview.services:soft_delete_outline:46 - [级联软删] 大纲 v1 及其卷版本打标删除
+..2026-09-28 00:09:31.238 | ERROR    | apps.outline.views:get:492 - 获取大纲版本详情异常: No Outline matches the given query.
+................2026-09-28 00:09:34.753 | INFO     | apps.outline.views:post:578 - [Unlock] user=testuser project_id=14
+3734 version_id=109503 data={'version_id': 109503}
+.2026-09-28 00:09:34.948 | INFO     | apps.outline.views:post:578 - [Unlock] user=testuser project_id=143735 version_id
+=109504 data={'version_id': 109504}
+............2026-09-28 00:09:37.239 | INFO     | apps.worldview.services:restore_outline:117 - [级联恢复] 大纲 v1（向上到顶 + 向下卷版
+本）
+........2026-09-28 00:09:38.890 | INFO     | apps.outline.views:post:337 - [OUTLINE] 槽位行升级: pk=109525 → v1
+.2026-09-28 00:09:39.090 | INFO     | apps.outline.views:post:337 - [OUTLINE] 槽位行升级: pk=109526 → v1
+...2026-09-28 00:09:39.672 | INFO     | apps.outline.views:post:169 - [OUTLINE] genre=xuanhuan, worldview_id=15759, wor
+ldview_len=5, characters_len=8
+2026-09-28 00:09:39.677 | INFO     | apps.outline.views:_apply_patches_response:219 - [OUTLINE] patches: applied=1/1, r
+eply_len=0, question_len=0, content_len=5
+..2026-09-28 00:09:40.058 | INFO     | apps.outline.views:post:169 - [OUTLINE] genre=xuanhuan, worldview_id=15761, worl
+dview_len=5, characters_len=8
+2026-09-28 00:09:40.063 | INFO     | apps.outline.views:_apply_patches_response:219 - [OUTLINE] patches: applied=0/0, r
+eply_len=0, question_len=0, content_len=4
+...2026-09-28 00:09:40.629 | INFO     | apps.outline.views:post:169 - [OUTLINE] genre=xuanhuan, worldview_id=15764, wor
+ldview_len=5, characters_len=8
+2026-09-28 00:09:40.635 | INFO     | apps.outline.views:_apply_patches_response:219 - [OUTLINE] patches: applied=0/0, r
+eply_len=0, question_len=0, content_len=5
+...2026-09-28 00:09:41.276 | INFO     | apps.outline.views:post:169 - [OUTLINE] genre=xuanhuan, worldview_id=15767, wor
+ldview_len=5, characters_len=8
+2026-09-28 00:09:41.282 | WARNING  | agent.llm_sse:generate:357 - [llm_sse] 解析失败: AI 多次输出格式异常，请重新发送消息或稍后再试
+..2026-09-28 00:09:41.694 | INFO     | apps.outline.views:post:169 - [OUTLINE] genre=xuanhuan, worldview_id=15769, worl
+dview_len=5, characters_len=8
+2026-09-28 00:09:41.698 | INFO     | apps.outline.views:_apply_patches_response:219 - [OUTLINE] patches: applied=1/1, r
+eply_len=8, question_len=8, content_len=4
+.2026-09-28 00:09:41.897 | INFO     | apps.outline.views:post:169 - [OUTLINE] genre=xuanhuan, worldview_id=15770, world
+view_len=5, characters_len=8
+2026-09-28 00:09:41.902 | INFO     | apps.outline.views:_apply_patches_response:219 - [OUTLINE] patches: applied=1/1, r
+eply_len=12, question_len=8, content_len=9
+............Traceback (most recent call last):
+  File "/app/apps/project/views.py", line 997, in post
+    result = enhance_project_info(
+        title=title,
+    ...<6 lines>...
+        project=project,
+    )
+  File "/app/apps/project/views.py", line 100, in enhance_project_info
+    result = client.invoke_chain(chain, {
+        "optimize_instruction": build_project_optimize_instruction(
+    ...<5 lines>...
+        "outline": outline,
+    })
+  File "/app/apps/project/tests/test_views.py", line 122, in invoke_chain
+    raise self.chain_error
+RuntimeError: boom
+2026-09-28 00:09:43.266 | ERROR    | apps.project.views:post:1018 - AI完善描述失败: boom
+.....................2026-09-28 00:09:48.113 | ERROR    | apps.project.views:post:821 - 生成书名候选失败: boom
+............2026-09-28 00:09:49.355 | WARNING  | apps.project.base:log_token_usage:278 - log_token_usage: skipping, no 
+tokens to record, task_type=demo_task
+.....................2026-09-28 00:09:52.300 | ERROR    | apps.project.views:delete:634 - [DELETE] project purge failed
+: boom
+.2026-09-28 00:09:52.504 | ERROR    | apps.project.views:post:601 - [POST] project restore failed: boom
+..........................Traceback (most recent call last):
+  File "/app/apps/project/views.py", line 223, in post
+    building_version = Outline.get_or_create_building(project, locked_worldview)
+  File "/usr/local/lib/python3.14/unittest/mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.14/unittest/mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.14/unittest/mock.py", line 1241, in _execute_mock_call
+    raise effect
+Exception: boom
+...2026-09-28 00:09:58.905 | ERROR    | apps.project.views:post:853 - 生成简介失败: boom
+......Traceback (most recent call last):
+  File "/app/apps/project/views.py", line 893, in post
+    building_version = Outline.get_or_create_building(project, locked_worldview)
+  File "/usr/local/lib/python3.14/unittest/mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.14/unittest/mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.14/unittest/mock.py", line 1241, in _execute_mock_call
+    raise effect
+Exception: boom
+2026-09-28 00:10:00.102 | ERROR    | apps.project.views:post:933 - 保存项目失败: boom
+................2026-09-28 00:10:03.156 | ERROR    | apps.project.views:suggest_title_candidates:69 - 解析书名候选响应失败: no js
+on
+............2026-09-28 00:10:04.067 | DEBUG    | apps.project.utils:strict_parse:43 - json.loads 失败: Expecting property
+ name enclosed in double quotes: line 1 column 2 (char 1)
+.....2026-09-28 00:10:04.626 | INFO     | apps.prompt.services:delete_revision:262 - delete_revision: key=note.polish r
+evision_id=4155 已软删除
+.2026-09-28 00:10:04.831 | INFO     | apps.prompt.services:delete_revision:262 - delete_revision: key=note.polish revis
+ion_id=4156 已软删除
+............2026-09-28 00:10:07.182 | WARNING  | apps.prompt.rendering:render_prompt:72 - render_prompt: 模板中存在未替换的占位符 [
+'content', 'title_section']（未声明或未提供值），已保留原文
+..2026-09-28 00:10:07.548 | WARNING  | apps.prompt.rendering:render_prompt:72 - render_prompt: 模板中存在未替换的占位符 ['genre_gui
+de']（未声明或未提供值），已保留原文
+.2026-09-28 00:10:07.729 | WARNING  | apps.prompt.rendering:render_prompt:72 - render_prompt: 模板中存在未替换的占位符 ['title_sect
+ion']（未声明或未提供值），已保留原文
+....2026-09-28 00:10:08.538 | WARNING  | apps.prompt.rendering:render_prompt:72 - render_prompt: 模板中存在未替换的占位符 ['content
+', 'title_section']（未声明或未提供值），已保留原文
+......2026-09-28 00:10:09.541 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=note.polish 使用代码常量（各 app 
+prompts.py 为唯一真源）
+.2026-09-28 00:10:09.546 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=note.polish 使用代码常量（各 app promp
+ts.py 为唯一真源）
+..2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=note.polish 使用代码常量（各 app prom
+pts.py 为唯一真源）
+2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=chapter.content_generate 使用代码常量
+（各 app prompts.py 为唯一真源）
+2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=volume.single_generate 使用代码常量（各
+ app prompts.py 为唯一真源）
+2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=volume.structure_analyze 使用代码常量
+（各 app prompts.py 为唯一真源）
+2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=volume.split 使用代码常量（各 app promp
+ts.py 为唯一真源）
+2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=volume.single_optimize 使用代码常量（各
+ app prompts.py 为唯一真源）
+2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=volume.chat 使用代码常量（各 app prompt
+s.py 为唯一真源）
+2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=volume.quality_eval 使用代码常量（各 ap
+p prompts.py 为唯一真源）
+2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=worldview.doc_build 使用代码常量（各 ap
+p prompts.py 为唯一真源）
+2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=worldview.faction_extract 使用代码常
+量（各 app prompts.py 为唯一真源）
+2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=outline.build 使用代码常量（各 app prom
+pts.py 为唯一真源）
+2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=outline.conflict_check 使用代码常量（各
+ app prompts.py 为唯一真源）
+2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=project.description_enhance 使用代
+码常量（各 app prompts.py 为唯一真源）
+2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=project.title_candidates 使用代码常量
+（各 app prompts.py 为唯一真源）
+2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=chapter.outline_generate 使用代码常量
+（各 app prompts.py 为唯一真源）
+2026-09-28 00:10:09.563 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=chapter.split 使用代码常量（各 app prom
+pts.py 为唯一真源）
+2026-09-28 00:10:09.564 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=chapter.split_by_plot 使用代码常量（各 
+app prompts.py 为唯一真源）
+2026-09-28 00:10:09.564 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=chapter.verify 使用代码常量（各 app pro
+mpts.py 为唯一真源）
+2026-09-28 00:10:09.564 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=chapter.verify_fix 使用代码常量（各 app
+ prompts.py 为唯一真源）
+2026-09-28 00:10:09.564 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=chapter.chat_write 使用代码常量（各 app
+ prompts.py 为唯一真源）
+2026-09-28 00:10:09.564 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=chapter.state_extract 使用代码常量（各 
+app prompts.py 为唯一真源）
+2026-09-28 00:10:09.564 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=chapter.reader_review 使用代码常量（各 
+app prompts.py 为唯一真源）
+2026-09-28 00:10:09.564 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=chapter.batch_check 使用代码常量（各 ap
+p prompts.py 为唯一真源）
+2026-09-28 00:10:09.564 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=chapter.batch_fix 使用代码常量（各 app 
+prompts.py 为唯一真源）
+2026-09-28 00:10:09.564 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=timeline.generate 使用代码常量（各 app 
+prompts.py 为唯一真源）
+2026-09-28 00:10:09.564 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=timeline.incremental 使用代码常量（各 a
+pp prompts.py 为唯一真源）
+2026-09-28 00:10:09.564 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=timeline.single_optimize 使用代码常量
+（各 app prompts.py 为唯一真源）
+2026-09-28 00:10:09.564 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=timeline.generate_fields 使用代码常量
+（各 app prompts.py 为唯一真源）
+2026-09-28 00:10:09.564 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=timeline.merge 使用代码常量（各 app pro
+mpts.py 为唯一真源）
+2026-09-28 00:10:09.564 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=timeline.check 使用代码常量（各 app pro
+mpts.py 为唯一真源）
+2026-09-28 00:10:09.564 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=timeline.check_optimize 使用代码常量（
+各 app prompts.py 为唯一真源）
+2026-09-28 00:10:09.565 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=characters.generate 使用代码常量（各 ap
+p prompts.py 为唯一真源）
+2026-09-28 00:10:09.565 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=characters.polish 使用代码常量（各 app 
+prompts.py 为唯一真源）
+2026-09-28 00:10:09.565 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=characters.check 使用代码常量（各 app p
+rompts.py 为唯一真源）
+2026-09-28 00:10:09.565 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=characters.optimize 使用代码常量（各 ap
+p prompts.py 为唯一真源）
+2026-09-28 00:10:09.566 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=characters.from_outline 使用代码常量（
+各 app prompts.py 为唯一真源）
+2026-09-28 00:10:09.566 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=characters.from_volume 使用代码常量（各
+ app prompts.py 为唯一真源）
+..2026-09-28 00:10:09.573 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=note.polish 使用代码常量（各 app prom
+pts.py 为唯一真源）
+.2026-09-28 00:10:09.577 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=note.polish 使用代码常量（各 app promp
+ts.py 为唯一真源）
+.2026-09-28 00:10:09.579 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=note.polish 使用代码常量（各 app promp
+ts.py 为唯一真源）
+.2026-09-28 00:10:09.582 | DEBUG    | apps.prompt.loader:get_prompt:42 - get_prompt: key=note.polish 使用代码常量（各 app promp
+ts.py 为唯一真源）
+..............................................................2026-09-28 00:10:13.470 | INFO     | apps.volume.services
+:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第一卷」→「觉醒」
+.2026-09-28 00:10:13.687 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第一卷」→「觉醒」
+.2026-09-28 00:10:13.899 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第一卷」→「觉醒」
+.........2026-09-28 00:10:15.062 | WARNING  | apps.prompt.rendering:render_prompt:72 - render_prompt: 模板中存在未替换的占位符 ['mi
+ssing']（未声明或未提供值），已保留原文
+.2026-09-28 00:10:15.343 | WARNING  | apps.prompt.samples:build_candidates:1059 - [apps.prompt] 场景 nope 未注册样本构建器
+......................................2026-09-28 00:10:19.260 | INFO     | apps.prompt.services:create_run:762 - create
+_run: run_id=15533 scene=chapter_content_generate baseline=code
+2026-09-28 00:10:19.268 | INFO     | apps.prompt.services:apply_round:1411 - apply_round: run_id=15533 round=2 → revisi
+on v1
+.2026-09-28 00:10:19.497 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15534 scene=chapter_cont
+ent_generate baseline=code
+2026-09-28 00:10:19.505 | INFO     | apps.prompt.services:apply_round:1411 - apply_round: run_id=15534 round=1 → revisi
+on v1
+2026-09-28 00:10:19.512 | INFO     | apps.prompt.services:apply_round:1411 - apply_round: run_id=15534 round=2 → revisi
+on v2
+.2026-09-28 00:10:19.744 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15535 scene=chapter_cont
+ent_generate baseline=code
+..2026-09-28 00:10:20.221 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15537 scene=chapter_con
+tent_generate baseline=code
+.2026-09-28 00:10:20.451 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15538 scene=chapter_cont
+ent_generate baseline=code
+.2026-09-28 00:10:20.677 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15539 scene=chapter_cont
+ent_generate baseline=code
+...2026-09-28 00:10:21.352 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15540 scene=chapter_co
+ntent_generate baseline=code
+.2026-09-28 00:10:21.594 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15541 scene=chapter_cont
+ent_generate baseline=code
+...2026-09-28 00:10:22.332 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15542 scene=chapter_co
+ntent_generate baseline=code
+.2026-09-28 00:10:22.573 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15543 scene=chapter_cont
+ent_generate baseline=code
+.2026-09-28 00:10:22.813 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15544 scene=chapter_cont
+ent_generate baseline=code
+.2026-09-28 00:10:23.089 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15545 scene=worldview_do
+c_build baseline=code
+2026-09-28 00:10:23.090 | WARNING  | apps.prompt.services:_sample_pipeline:601 - [优化评测] 输出未通过格式守卫（worldview_doc_build）：
+缺少必需字段：patch_list、reply、question、options
+2026-09-28 00:10:23.090 | WARNING  | apps.prompt.services:_sample_pipeline:601 - [优化评测] 输出未通过格式守卫（worldview_doc_build）：
+缺少必需字段：patch_list、reply、question、options
+..2026-09-28 00:10:23.553 | WARNING  | apps.prompt.services:_sample_pipeline:601 - [优化评测] 输出未通过格式守卫（worldview_doc_build
+）：输出中未找到 JSON
+.2026-09-28 00:10:23.789 | WARNING  | apps.prompt.rendering:render_prompt:72 - render_prompt: 模板中存在未替换的占位符 ['unknown_va
+r']（未声明或未提供值），已保留原文
+....2026-09-28 00:10:24.713 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15546 scene=chapter_c
+ontent_generate baseline=code
+.2026-09-28 00:10:24.949 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15547 scene=chapter_cont
+ent_generate baseline=code
+....2026-09-28 00:10:25.229 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15548 scene=chapter_c
+ontent_generate baseline=code
+.2026-09-28 00:10:25.475 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15549 scene=chapter_cont
+ent_generate baseline=code
+.2026-09-28 00:10:25.712 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15550 scene=chapter_cont
+ent_generate baseline=code
+.2026-09-28 00:10:25.943 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15551 scene=chapter_cont
+ent_generate baseline=code
+.2026-09-28 00:10:26.196 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15552 scene=chapter_cont
+ent_generate baseline=code
+..2026-09-28 00:10:26.653 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15553 scene=chapter_con
+tent_generate baseline=code
+.2026-09-28 00:10:26.895 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15554 scene=chapter_cont
+ent_generate baseline=code
+..2026-09-28 00:10:27.381 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15555 scene=chapter_con
+tent_generate baseline=code
+.2026-09-28 00:10:27.703 | WARNING  | apps.prompt.services:run:782 - run: run_id=999999 不存在
+.2026-09-28 00:10:27.921 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15556 scene=chapter_cont
+ent_generate baseline=code
+..2026-09-28 00:10:28.396 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15558 scene=chapter_con
+tent_generate baseline=code
+.2026-09-28 00:10:28.749 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15559 scene=chapter_cont
+ent_generate baseline=code
+..2026-09-28 00:10:29.292 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15560 scene=chapter_con
+tent_generate baseline=code
+.2026-09-28 00:10:29.525 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15561 scene=chapter_cont
+ent_generate baseline=code
+.2026-09-28 00:10:29.763 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15562 scene=chapter_cont
+ent_generate baseline=code
+.2026-09-28 00:10:30.010 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15563 scene=chapter_cont
+ent_generate baseline=code
+..2026-09-28 00:10:30.574 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15565 scene=chapter_con
+tent_generate baseline=code
+.2026-09-28 00:10:30.830 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15566 scene=chapter_cont
+ent_generate baseline=code
+.2026-09-28 00:10:31.067 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15567 scene=chapter_cont
+ent_generate baseline=code
+.2026-09-28 00:10:31.342 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15568 scene=chapter_cont
+ent_generate baseline=code
+2026-09-28 00:10:31.342 | WARNING  | apps.prompt.services:_record_event:1036 - [apps.prompt] 步骤事件写入失败 run_id=15568 step
+=generate: db down
+.2026-09-28 00:10:31.573 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15569 scene=chapter_cont
+ent_generate baseline=code
+...............2026-09-28 00:10:33.826 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15571 scen
+e=chapter_content_generate baseline=code
+..2026-09-28 00:10:34.393 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15572 scene=chapter_con
+tent_generate baseline=code
+.2026-09-28 00:10:34.668 | ERROR    | apps.prompt.tasks:enqueue_run:43 - [apps.prompt] 提交任务失败: no broker
+....2026-09-28 00:10:35.616 | WARNING  | apps.prompt.tasks:reap_stale_runs_task:102 - [apps.prompt] 回收僵死优化运行 1 个: [1557
+7]
+.2026-09-28 00:10:35.864 | WARNING  | apps.prompt.tasks:reap_stale_runs_task:102 - [apps.prompt] 回收僵死优化运行 1 个: [15578]
+..2026-09-28 00:10:36.316 | WARNING  | apps.prompt.tasks:reap_stale_runs_task:102 - [apps.prompt] 回收僵死优化运行 1 个: [15580]
+.2026-09-28 00:10:36.553 | INFO     | apps.prompt.tasks:run_prompt_optimization_task:29 - [apps.prompt] 开始优化任务 run_id=1
+5581
+....2026-09-28 00:10:37.789 | INFO     | apps.prompt.services:apply_round:1411 - apply_round: run_id=15586 round=1 → re
+vision v1
+..............2026-09-28 00:10:41.631 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15598 scene
+=chapter_content_generate baseline=code
+...2026-09-28 00:10:42.561 | INFO     | apps.prompt.services:create_run:762 - create_run: run_id=15599 scene=chapter_co
+ntent_generate baseline=code
+.........................2026-09-28 00:10:48.162 | ERROR    | apps.prompt.views:get:110 - [prompt] 获取优化统计失败，降级为空统计
+Traceback (most recent call last):
+
+  File "/app/manage.py", line 23, in <module>
+    main()
+    └ <function main at 0x7342a4833480>
+
+  File "/app/manage.py", line 19, in main
+    execute_from_command_line(sys.argv)
+    │                         │   └ ['manage.py', 'test', '--keepdb', '-v1']
+    │                         └ <module 'sys' (built-in)>
+    └ <function execute_from_command_line at 0x7342a35bbcc0>
+
+  File "/usr/local/lib/python3.14/site-packages/django/core/management/__init__.py", line 442, in execute_from_command_
+line
+    utility.execute()
+    │       └ <function ManagementUtility.execute at 0x7342a35c40f0>
+    └ <django.core.management.ManagementUtility object at 0x7342a3a9b620>
+  File "/usr/local/lib/python3.14/site-packages/django/core/management/__init__.py", line 436, in execute
+    self.fetch_command(subcommand).run_from_argv(self.argv)
+    │    │             │                         │    └ ['manage.py', 'test', '--keepdb', '-v1']
+    │    │             │                         └ <django.core.management.ManagementUtility object at 0x7342a3a9b620>
+    │    │             └ 'test'
+    │    └ <function ManagementUtility.fetch_command at 0x7342a35bbed0>
+    └ <django.core.management.ManagementUtility object at 0x7342a3a9b620>
+  File "/usr/local/lib/python3.14/site-packages/django/core/management/commands/test.py", line 24, in run_from_argv
+    super().run_from_argv(argv)
+                          └ ['manage.py', 'test', '--keepdb', '-v1']
+  File "/usr/local/lib/python3.14/site-packages/django/core/management/base.py", line 420, in run_from_argv
+    self.execute(*args, **cmd_options)
+    │    │        │       └ {'verbosity': 1, 'settings': None, 'pythonpath': None, 'traceback': False, 'no_color': Fals
+e, 'force_color': False, 'interact...
+    │    │        └ []
+    │    └ <function BaseCommand.execute at 0x7342a35bb270>
+    └ <django.core.management.commands.test.Command object at 0x73429b086660>
+  File "/usr/local/lib/python3.14/site-packages/django/core/management/base.py", line 464, in execute
+    output = self.handle(*args, **options)
+             │    │       │       └ {'verbosity': 1, 'settings': None, 'pythonpath': None, 'traceback': False, 'no_colo
+r': False, 'force_color': False, 'interact...
+             │    │       └ ()
+             │    └ <function Command.handle at 0x73429aff0460>
+             └ <django.core.management.commands.test.Command object at 0x73429b086660>
+  File "/usr/local/lib/python3.14/site-packages/django/core/management/commands/test.py", line 63, in handle
+    failures = test_runner.run_tests(test_labels)
+               │           │         └ ()
+               │           └ <function DiscoverRunner.run_tests at 0x73429afefd70>
+               └ <django.test.runner.DiscoverRunner object at 0x73429af86510>
+  File "/usr/local/lib/python3.14/site-packages/django/test/runner.py", line 1087, in run_tests
+    result = self.run_suite(suite)
+             │    │         └ <unittest.suite.TestSuite tests=[None, None, None, None, None, None, None, None, None, No
+ne, None, None, None, None, None, No...
+             │    └ <function DiscoverRunner.run_suite at 0x73429afef950>
+             └ <django.test.runner.DiscoverRunner object at 0x73429af86510>
+  File "/usr/local/lib/python3.14/site-packages/django/test/runner.py", line 1014, in run_suite
+    return runner.run(suite)
+           │      │   └ <unittest.suite.TestSuite tests=[None, None, None, None, None, None, None, None, None, None, No
+ne, None, None, None, None, No...
+           │      └ <function TextTestRunner.run at 0x73429b058ca0>
+           └ <unittest.runner.TextTestRunner object at 0x734299f67b60>
+  File "/usr/local/lib/python3.14/unittest/runner.py", line 257, in run
+    test(result)
+    │    └ <unittest.runner.TextTestResult run=1641 errors=0 failures=0>
+    └ <unittest.suite.TestSuite tests=[None, None, None, None, None, None, None, None, None, None, None, None, None, No
+ne, None, No...
+  File "/usr/local/lib/python3.14/unittest/suite.py", line 84, in __call__
+    return self.run(*args, **kwds)
+           │    │    │       └ {}
+           │    │    └ (<unittest.runner.TextTestResult run=1641 errors=0 failures=0>,)
+           │    └ <function TestSuite.run at 0x73429b03d900>
+           └ <unittest.suite.TestSuite tests=[None, None, None, None, None, None, None, None, None, None, None, None, N
+one, None, None, No...
+  File "/usr/local/lib/python3.14/unittest/suite.py", line 122, in run
+    test(result)
+    │    └ <unittest.runner.TextTestResult run=1641 errors=0 failures=0>
+    └ <apps.prompt.tests.test_views.PromptWorkspaceApiTest testMethod=test_workspace_degrades_when_stats_fail>
+  File "/usr/local/lib/python3.14/site-packages/django/test/testcases.py", line 321, in __call__
+    self._setup_and_call(result)
+    │    │               └ <unittest.runner.TextTestResult run=1641 errors=0 failures=0>
+    │    └ <function SimpleTestCase._setup_and_call at 0x73429af4aae0>
+    └ <apps.prompt.tests.test_views.PromptWorkspaceApiTest testMethod=test_workspace_degrades_when_stats_fail>
+  File "/usr/local/lib/python3.14/site-packages/django/test/testcases.py", line 376, in _setup_and_call
+    super().__call__(result)
+                     └ <unittest.runner.TextTestResult run=1641 errors=0 failures=0>
+  File "/usr/local/lib/python3.14/unittest/case.py", line 725, in __call__
+    return self.run(*args, **kwds)
+           │    │    │       └ {}
+           │    │    └ (<unittest.runner.TextTestResult run=1641 errors=0 failures=0>,)
+           │    └ <function TestCase.run at 0x73429b039e80>
+           └ <apps.prompt.tests.test_views.PromptWorkspaceApiTest testMethod=test_workspace_degrades_when_stats_fail>
+  File "/usr/local/lib/python3.14/unittest/case.py", line 669, in run
+    self._callTestMethod(testMethod)
+    │    │               └ <bound method PromptWorkspaceApiTest.test_workspace_degrades_when_stats_fail of <apps.prompt
+.tests.test_views.PromptWorkspace...
+    │    └ <function TestCase._callTestMethod at 0x73429b039c70>
+    └ <apps.prompt.tests.test_views.PromptWorkspaceApiTest testMethod=test_workspace_degrades_when_stats_fail>
+  File "/usr/local/lib/python3.14/unittest/case.py", line 615, in _callTestMethod
+    result = method()
+             └ <bound method PromptWorkspaceApiTest.test_workspace_degrades_when_stats_fail of <apps.prompt.tests.test_
+views.PromptWorkspace...
+
+  File "/app/apps/prompt/tests/test_views.py", line 531, in test_workspace_degrades_when_stats_fail
+    response = ApiPromptWorkspaceView.as_view()(request)
+               │                      │         └ <WSGIRequest: GET '/x/'>
+               │                      └ <classmethod(<function APIView.as_view at 0x73429ac99640>)>
+               └ <class 'apps.prompt.views.ApiPromptWorkspaceView'>
+
+  File "/usr/local/lib/python3.14/site-packages/django/views/decorators/csrf.py", line 65, in _view_wrapper
+    return view_func(request, *args, **kwargs)
+           │         │         │       └ {}
+           │         │         └ ()
+           │         └ <WSGIRequest: GET '/x/'>
+           └ <function View.as_view.<locals>.view at 0x73426c29ef00>
+  File "/usr/local/lib/python3.14/site-packages/django/views/generic/base.py", line 105, in view
+    return self.dispatch(request, *args, **kwargs)
+           │    │        │         │       └ {}
+           │    │        │         └ ()
+           │    │        └ <WSGIRequest: GET '/x/'>
+           │    └ <function APIView.dispatch at 0x73429acac7d0>
+           └ <apps.prompt.views.ApiPromptWorkspaceView object at 0x73429a1e67b0>
+  File "/usr/local/lib/python3.14/site-packages/rest_framework/views.py", line 523, in dispatch
+    response = handler(request, *args, **kwargs)
+               │       │         │       └ {}
+               │       │         └ ()
+               │       └ <rest_framework.request.Request: GET '/x/'>
+               └ <bound method ApiPromptWorkspaceView.get of <apps.prompt.views.ApiPromptWorkspaceView object at 0x7342
+9a1e67b0>>
+
+> File "/app/apps/prompt/views.py", line 107, in get
+    opt_stats = opt_service.get_optimization_stats()
+                │           └ <MagicMock name='get_optimization_stats' id='126729890723696'>
+                └ <apps.prompt.services.PromptOptimizationService object at 0x73429a1e6900>
+
+  File "/usr/local/lib/python3.14/unittest/mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           │    │           │       └ {}
+           │    │           └ ()
+           │    └ <function CallableMixin._mock_call at 0x73429b10d640>
+           └ <MagicMock name='get_optimization_stats' id='126729890723696'>
+  File "/usr/local/lib/python3.14/unittest/mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           │    │                   │       └ {}
+           │    │                   └ ()
+           │    └ <function CallableMixin._execute_mock_call at 0x73429b10d7a0>
+           └ <MagicMock name='get_optimization_stats' id='126729890723696'>
+  File "/usr/local/lib/python3.14/unittest/mock.py", line 1241, in _execute_mock_call
+    raise effect
+          └ RuntimeError('boom')
+
+RuntimeError: boom
+...................................2026-09-28 00:10:50.133 | WARNING  | apps.timeline.views:post:919 - 未找到事件(id=999999,
+ title=不存在), project_id=144059
+........................................2026-09-28 00:10:57.157 | ERROR    | apps.timeline.views:post:683 - AI合并生成失败: b
+oom
+.................2026-09-28 00:10:59.850 | ERROR    | apps.user.views:_test_connection:727 - 解密 Embedding API key 失败: b
+ad cipher
+..........2026-09-28 00:11:01.503 | ERROR    | apps.user.views:_test_connection:785 - 解密 Rerank API key 失败: bad cipher
+...............2026-09-28 00:11:04.192 | DEBUG    | apps.user.services:_test_llm_connection:18 - [LLM测试] URL: https://a
+pi.example.com/v1/chat/completions, Model: deepseek-chat, Status: 200
+....2026-09-28 00:11:04.856 | DEBUG    | apps.user.services:_test_llm_connection:18 - [LLM测试] URL: https://api.example.
+com/v1/chat/completions, Model: deepseek-chat, Status: 200
+...............2026-09-28 00:11:06.097 | DEBUG    | apps.user.services:_test_llm_connection:18 - [LLM测试] URL: https://a
+pi.example.com/v1/chat/completions, Model: gpt-4, Status: 200
+.2026-09-28 00:11:06.100 | DEBUG    | apps.user.services:_test_llm_connection:18 - [LLM测试] URL: https://api.example.com
+/v1/chat/completions, Model: gpt-4, Status: 200
+.2026-09-28 00:11:06.103 | DEBUG    | apps.user.services:_test_llm_connection:18 - [LLM测试] URL: https://api.example.com
+/v1/chat/completions, Model: mimo, Status: 200
+.2026-09-28 00:11:06.105 | DEBUG    | apps.user.services:_test_llm_connection:18 - [LLM测试] URL: https://api.example.com
+/v1/chat/completions, Model: gpt-4, Status: 401
+.2026-09-28 00:11:06.107 | DEBUG    | apps.user.services:_test_llm_connection:18 - [LLM测试] URL: https://api.example.com
+/v1/chat/completions, Model: no-such-model, Status: 404
+.2026-09-28 00:11:06.109 | DEBUG    | apps.user.services:_test_llm_connection:18 - [LLM测试] URL: https://api.example.com
+/v1/chat/completions, Model: gpt-4, Status: 429
+.2026-09-28 00:11:06.113 | WARNING  | apps.user.services:_test_llm_connection:54 - [LLM测试] 连接超时，URL: https://api.exampl
+e.com/v1/chat/completions, Model: gpt-4
+...........2026-09-28 00:11:08.303 | ERROR    | apps.user.views:get:324 - Token 用量统计失败 [RuntimeError]: boom
+Traceback (most recent call last):
+  File "/app/apps/user/views.py", line 203, in get
+    all_logs = TokenUsageLog.objects.filter(user=user, is_success=True)
+  File "/usr/local/lib/python3.14/unittest/mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.14/unittest/mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.14/unittest/mock.py", line 1241, in _execute_mock_call
+    raise effect
+RuntimeError: boom
+
+...................................................................2026-09-28 00:11:10.275 | WARNING  | apps.volume.vie
+ws:generate:312 - 单卷生成流异常(第1次): 结构校验未通过
+2026-09-28 00:11:10.275 | WARNING  | apps.volume.views:generate:312 - 单卷生成流异常(第2次): 结构校验未通过
+.2026-09-28 00:11:10.456 | INFO     | apps.volume.views:generate:324 - 单卷生成成功: 第1卷 - 第1卷
+.2026-09-28 00:11:10.641 | WARNING  | apps.volume.views:generate:312 - 单卷生成流异常(第1次): 结构校验未通过
+2026-09-28 00:11:10.646 | INFO     | apps.volume.views:generate:324 - 单卷生成成功: 第1卷 - 第1卷
+...2026-09-28 00:11:11.170 | WARNING  | apps.volume.views:generate:312 - 单卷生成流异常(第1次): 结构校验未通过
+2026-09-28 00:11:11.170 | WARNING  | apps.volume.views:generate:312 - 单卷生成流异常(第2次): 结构校验未通过
+.2026-09-28 00:11:11.350 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 20 超出建议区间 [5, 15]
+2026-09-28 00:11:11.351 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第2幕章节数 20 超出建议区间 [5, 15]
+2026-09-28 00:11:11.351 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 40 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:11.352 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 20 超出建议区间 [5, 15]
+2026-09-28 00:11:11.352 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第2幕章节数 20 超出建议区间 [5, 15]
+2026-09-28 00:11:11.353 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 40 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:11.358 | INFO     | apps.volume.views:generate:324 - 单卷生成成功: 第1卷 - 第1卷
+.2026-09-28 00:11:11.549 | INFO     | apps.volume.views:generate:324 - 单卷生成成功: 第1卷 - 第1卷
+.......2026-09-28 00:11:12.760 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:12.761 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:12.763 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.2026-09-28 00:11:12.975 | WARNING  | agent.llm_sse:generate:357 - [llm_sse] 解析失败: 结构校验未通过
+..2026-09-28 00:11:13.357 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 40 超出建议区间 [5, 15]
+2026-09-28 00:11:13.358 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 40 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:13.359 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 40 超出建议区间 [5, 15]
+2026-09-28 00:11:13.360 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 40 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:13.360 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+...2026-09-28 00:11:13.918 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:13.918 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.2026-09-28 00:11:14.114 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:14.114 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.2026-09-28 00:11:14.316 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:14.316 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+2026-09-28 00:11:14.338 | INFO     | apps.volume.views:post:456 - [VOLUME] 清空卷大纲并物理删除章节: 第1卷 共 2 章 / 4 字
+2026-09-28 00:11:14.341 | INFO     | apps.volume.views:post:462 - [VOLUME] 清空卷大纲: 第1卷「觉醒」
+.2026-09-28 00:11:14.525 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:14.525 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.2026-09-28 00:11:14.698 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:14.699 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+2026-09-28 00:11:14.712 | INFO     | apps.volume.views:post:462 - [VOLUME] 清空卷大纲: 第1卷「觉醒」
+.2026-09-28 00:11:14.889 | INFO     | apps.volume.views:post:462 - [VOLUME] 清空卷大纲: 第1卷「第1卷」
+..2026-09-28 00:11:15.242 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:15.242 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+2026-09-28 00:11:15.253 | INFO     | apps.volume.views:post:462 - [VOLUME] 清空卷大纲: 第1卷「觉醒」
+.2026-09-28 00:11:15.426 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:15.427 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.2026-09-28 00:11:15.657 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第2卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:15.659 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第2卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:15.662 | INFO     | apps.volume.views:_apply_plan_response:753 - [VOLUME] 卷对话生效: 第2卷 patch 1/1
+.2026-09-28 00:11:15.856 | WARNING  | apps.volume.views:_apply_plan_response:734 - [VOLUME] 卷对话 patch 目标卷第1卷已有正文，章数已定稿，
+已忽略 1 条改章数的 patch
+2026-09-28 00:11:15.857 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:15.861 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:15.864 | INFO     | apps.volume.views:_apply_plan_response:753 - [VOLUME] 卷对话生效: 第1卷 patch 1/1
+.2026-09-28 00:11:16.055 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:16.058 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:16.061 | INFO     | apps.volume.views:_apply_plan_response:753 - [VOLUME] 卷对话生效: 第1卷 patch 1/1
+.2026-09-28 00:11:16.247 | WARNING  | agent.llm_sse:generate:357 - [llm_sse] 解析失败: 结构校验未通过
+.2026-09-28 00:11:16.424 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:16.426 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:16.428 | INFO     | apps.volume.views:_apply_plan_response:753 - [VOLUME] 卷对话生效: 第1卷 patch 1/1
+.2026-09-28 00:11:16.613 | INFO     | apps.volume.views:_apply_plan_response:753 - [VOLUME] 卷对话生效: 第1卷 patch 1/1
+....2026-09-28 00:11:17.338 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:17.341 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:17.345 | INFO     | apps.volume.views:_apply_plan_response:753 - [VOLUME] 卷对话生效: 第1卷 patch 1/1
+.2026-09-28 00:11:17.544 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:17.547 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:17.550 | INFO     | apps.volume.views:_apply_plan_response:753 - [VOLUME] 卷对话生效: 第1卷 patch 1/1
+.2026-09-28 00:11:17.748 | WARNING  | apps.volume.views:_apply_plan_response:720 - [VOLUME] 卷对话 patch 目标卷已锁定，已跳过: 第2卷
+.2026-09-28 00:11:17.933 | WARNING  | apps.volume.views:_apply_plan_response:716 - [VOLUME] 卷对话 patch 目标卷不存在: 第99卷
+.2026-09-28 00:11:18.126 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第2卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:18.129 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第2卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:18.132 | INFO     | apps.volume.views:_apply_plan_response:753 - [VOLUME] 卷对话生效: 第2卷 patch 1/1
+........2026-09-28 00:11:19.782 | INFO     | apps.worldview.services:soft_delete_volume_version:32 - [级联软删] 卷版本 v1 打标删除
+....2026-09-28 00:11:20.568 | WARNING  | apps.volume.views:_evaluate_quality_with_llm:888 - Phase 3 LLM 评分失败，回退本地规则评分: 
+boom
+2026-09-28 00:11:20.568 | INFO     | apps.volume.views:post:840 - Phase 3 完成：质量评分 82/100（LLM=False）
+.2026-09-28 00:11:20.755 | WARNING  | apps.volume.views:_evaluate_quality_with_llm:886 - Phase 3 LLM 评分结果缺少 score 字段，回退
+本地规则评分
+2026-09-28 00:11:20.755 | INFO     | apps.volume.views:post:840 - Phase 3 完成：质量评分 82/100（LLM=False）
+..2026-09-28 00:11:21.126 | INFO     | apps.volume.views:_evaluate_quality_with_llm:879 - Phase 3 使用 LLM 评分：88/100
+2026-09-28 00:11:21.126 | INFO     | apps.volume.views:post:840 - Phase 3 完成：质量评分 88/100（LLM=True）
+...2026-09-28 00:11:21.751 | INFO     | apps.volume.services:inherit_downstream_data:1752 - [卷版本继承] v1 → v2：角色 1 个，时间线事
+件 1 条
+..2026-09-28 00:11:22.175 | INFO     | apps.volume.services:inherit_downstream_data:1752 - [卷版本继承] v1 → v2：角色 1 个，时间线事件
+ 1 条
+2026-09-28 00:11:22.200 | INFO     | apps.volume.services:inherit_downstream_data:1752 - [卷版本继承] v1 → v2：角色 0 个，时间线事件 0
+ 条
+....2026-09-28 00:11:23.219 | ERROR    | apps.volume.views:generate:1127 - 生成卷失败: 结构校验未通过
+.2026-09-28 00:11:23.424 | WARNING  | apps.volume.views:split_oversized_volumes:207 - 卷《北境争锋》Stage 2 拆分异常，将走均分兜底: 结构校验未
+通过
+2026-09-28 00:11:23.424 | INFO     | apps.volume.services:split_oversized_volumes:1429 - [VOLUME-SPLIT] 卷《北境争锋》200 章拆分为
+ 2 卷（fallback）：[100, 100]
+2026-09-28 00:11:23.431 | INFO     | apps.volume.views:generate:1112 - Phase 1 完成：分析出 2 卷，共 200 章
+.2026-09-28 00:11:23.625 | WARNING  | apps.volume.views:generate:1082 - 卷结构体量越界（卷号, 卷名, 章数）：[(1, '觉醒', 10), (2, '风云', 1
+0)]
+2026-09-28 00:11:23.636 | INFO     | apps.volume.views:generate:1112 - Phase 1 完成：分析出 2 卷，共 20 章
+.2026-09-28 00:11:23.843 | ERROR    | apps.volume.views:generate:1127 - 生成卷失败: 结构校验未通过
+..2026-09-28 00:11:24.242 | WARNING  | apps.volume.views:generate:1082 - 卷结构体量越界（卷号, 卷名, 章数）：[(1, '', 10)]
+2026-09-28 00:11:24.248 | INFO     | apps.volume.views:generate:1112 - Phase 1 完成：分析出 1 卷，共 10 章
+..2026-09-28 00:11:24.676 | WARNING  | apps.volume.views:generate:1082 - 卷结构体量越界（卷号, 卷名, 章数）：[(1, '觉醒', 10)]
+2026-09-28 00:11:24.681 | INFO     | apps.volume.views:generate:1112 - Phase 1 完成：分析出 1 卷，共 10 章
+.2026-09-28 00:11:24.898 | INFO     | apps.volume.services:split_oversized_volumes:1429 - [VOLUME-SPLIT] 卷《北境争锋》200 章拆分
+为 2 卷（llm）：[120, 80]
+2026-09-28 00:11:24.907 | INFO     | apps.volume.views:generate:1112 - Phase 1 完成：分析出 3 卷，共 220 章
+.2026-09-28 00:11:25.135 | ERROR    | apps.volume.views:generate:1127 - 生成卷失败: 未返回结果
+.......2026-09-28 00:11:26.527 | INFO     | apps.volume.services:purge_volume_version:618 - [卷版本清理] 项目 144229 物理删除卷版本 v
+1（章节 1 / 角色 1 / 时间线 1）
+.......2026-09-28 00:11:27.987 | INFO     | apps.worldview.services:restore_volume_version:99 - [级联恢复] 卷版本 v1 及其祖先链恢复到顶
+....2026-09-28 00:11:28.777 | WARNING  | apps.volume.views:put:1245 - [VOLUME] 版本覆盖保存被乐观锁拒绝: 本卷已被其他操作修改，请刷新后重试
+......2026-09-28 00:11:30.032 | ERROR    | agent.llm_sse:generate:360 - [llm_sse] 流式调用异常: boom
+...2026-09-28 00:11:30.650 | WARNING  | agent.llm_sse:generate:357 - [llm_sse] 解析失败: 结构校验未通过
+..2026-09-28 00:11:31.092 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:31.095 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 30 超出建议区间 [5, 15]
+2026-09-28 00:11:31.098 | ERROR    | apps.volume.views:generate:339 - 单卷生成失败: boom
+.2026-09-28 00:11:31.288 | WARNING  | apps.volume.views:generate:312 - 单卷生成流异常(第1次): boom
+2026-09-28 00:11:31.288 | WARNING  | apps.volume.views:generate:312 - 单卷生成流异常(第2次): boom
+.........2026-09-28 00:11:32.893 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 20 超出建议区间 [5, 1
+5]
+2026-09-28 00:11:32.895 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 20 与全书统一编号期望值 30 不一致
+.............................................2026-09-28 00:11:41.678 | WARNING  | apps.volume.services:_warn_acts:1019 
+- [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:41.678 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.2026-09-28 00:11:41.862 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:41.862 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.2026-09-28 00:11:42.029 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:42.029 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.2026-09-28 00:11:42.209 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:42.209 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.......2026-09-28 00:11:43.621 | WARNING  | apps.volume.services:_warn_acts:996 - [VOLUME] 第1卷第1幕缺少章节范围：None-None
+.2026-09-28 00:11:43.803 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第1幕章节数 2 超出建议区间 [5, 15]
+2026-09-28 00:11:43.803 | WARNING  | apps.volume.services:_warn_acts:1003 - [VOLUME] 第1卷第2幕章节数 28 超出建议区间 [5, 15]
+.2026-09-28 00:11:43.977 | WARNING  | apps.volume.services:_warn_acts:1014 - [VOLUME] 第1卷幕起始章号 5 与全书统一编号期望值 1 不一致
+2026-09-28 00:11:43.977 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 9 与全书统一编号期望值 10 不一致
+.................2026-09-28 00:11:45.582 | ERROR    | apps.volume.services:parse_volumes_from_llm_output:736 - 卷JSON解析失
+败: 前缀 {非法} 后缀
+.....2026-09-28 00:11:45.607 | WARNING  | apps.volume.services:apply_plan_patches:800 - [VOLUME] plan patch 失败: path=ti
+tle, op=add, 原因=title 不是数组，无法追加
+.2026-09-28 00:11:45.609 | WARNING  | apps.volume.services:apply_plan_patches:800 - [VOLUME] plan patch 失败: path=acts.1
+, op=add, 原因=追加操作的路径应指向数组本身
+.2026-09-28 00:11:45.611 | WARNING  | apps.volume.services:apply_plan_patches:810 - [VOLUME] plan patch 清空了幕列表: path=ac
+ts
+..2026-09-28 00:11:45.616 | WARNING  | apps.volume.services:apply_plan_patches:800 - [VOLUME] plan patch 失败: path=, op=
+set, 原因=路径为空
+.2026-09-28 00:11:45.619 | WARNING  | apps.volume.services:apply_plan_patches:800 - [VOLUME] plan patch 失败: path=acts.9
+.summary, op=set, 原因=数组下标越界 9
+..2026-09-28 00:11:45.623 | WARNING  | apps.volume.services:apply_plan_patches:800 - [VOLUME] plan patch 失败: path=acts.
+first.summary, op=set, 原因=数组需要用下标定位，收到 first
+.2026-09-28 00:11:45.626 | WARNING  | apps.volume.services:apply_plan_patches:800 - [VOLUME] plan patch 失败: path=acts.1
+.key_events.1.nonexist.deeper, op=set, 原因=字段不存在 nonexist
+..2026-09-28 00:11:45.631 | WARNING  | apps.volume.services:apply_plan_patches:800 - [VOLUME] plan patch 失败: path=acts.
+1.summary, op=set, 原因=字段不存在 acts
+...2026-09-28 00:11:45.639 | WARNING  | apps.volume.services:apply_plan_patches:800 - [VOLUME] plan patch 失败: path=end_
+state, op=remove, 原因=字段不存在 end_state
+.....2026-09-28 00:11:45.653 | WARNING  | apps.volume.services:apply_plan_patches:806 - [VOLUME] plan patch 使结构非法: path
+=turning_points, 原因=turning_points 不是数组
+.2026-09-28 00:11:45.655 | WARNING  | apps.volume.services:apply_plan_patches:800 - [VOLUME] plan patch 失败: path=acts.1
+.mood, op=set, 原因=幕内未知字段 mood
+.2026-09-28 00:11:45.657 | WARNING  | apps.volume.services:apply_plan_patches:800 - [VOLUME] plan patch 失败: path=villai
+n, op=set, 原因=未知字段 villain
+.2026-09-28 00:11:45.660 | WARNING  | apps.volume.services:_warn_acts:996 - [VOLUME] 第3卷第1幕缺少章节范围：None-None
+.2026-09-28 00:11:45.663 | WARNING  | apps.volume.services:_warn_acts:996 - [VOLUME] 第2卷第1幕缺少章节范围：None-None
+.2026-09-28 00:11:45.665 | WARNING  | apps.volume.services:_warn_acts:996 - [VOLUME] 第2卷第1幕缺少章节范围：None-None
+...2026-09-28 00:11:45.672 | WARNING  | apps.volume.services:_warn_acts:996 - [VOLUME] 第1卷第1幕缺少章节范围：None-None
+2026-09-28 00:11:45.672 | WARNING  | apps.volume.services:_warn_acts:996 - [VOLUME] 第1卷第2幕缺少章节范围：None-None
+..2026-09-28 00:11:45.676 | WARNING  | apps.volume.services:_warn_acts:996 - [VOLUME] 第None卷第2幕缺少章节范围：None-None
+.........................................................................................2026-09-28 00:11:50.292 | WARN
+ING  | apps.volume.services:_fallback_split:1344 - [VOLUME-SPLIT] 卷《超长卷》400 章超出单个故事弧容量300 章，不按后缀硬切，保留原样
+....................2026-09-28 00:11:50.337 | INFO     | apps.volume.services:split_oversized_volumes:1429 - [VOLUME-SP
+LIT] 卷《穿越觉醒》150 章拆分为 2 卷（fallback）：[75, 75]
+.2026-09-28 00:11:50.339 | INFO     | apps.volume.services:split_oversized_volumes:1429 - [VOLUME-SPLIT] 卷《北境争锋》200 章拆分
+为 2 卷（fallback）：[100, 100]
+.2026-09-28 00:11:50.340 | INFO     | apps.volume.services:split_oversized_volumes:1429 - [VOLUME-SPLIT] 卷《北境争锋》150 章拆分
+为 2 卷（fallback）：[75, 75]
+.2026-09-28 00:11:50.342 | INFO     | apps.volume.services:split_oversized_volumes:1429 - [VOLUME-SPLIT] 卷《觉醒》150 章拆分为 
+2 卷（fallback）：[75, 75]
+.2026-09-28 00:11:50.344 | WARNING  | apps.volume.services:_fallback_split:1344 - [VOLUME-SPLIT] 卷《超长卷》400 章超出单个故事弧容量30
+0 章，不按后缀硬切，保留原样
+.2026-09-28 00:11:50.346 | INFO     | apps.volume.services:split_oversized_volumes:1429 - [VOLUME-SPLIT] 卷《觉醒》130 章拆分为 
+2 卷（fallback）：[65, 65]
+.2026-09-28 00:11:50.348 | INFO     | apps.volume.services:split_oversized_volumes:1429 - [VOLUME-SPLIT] 卷《觉醒》150 章拆分为 
+2 卷（fallback）：[75, 75]
+..2026-09-28 00:11:50.351 | INFO     | apps.volume.services:split_oversized_volumes:1429 - [VOLUME-SPLIT] 卷《北境争锋》300 章拆
+分为 3 卷（fallback）：[100, 100, 100]
+.2026-09-28 00:11:50.352 | INFO     | apps.volume.services:split_oversized_volumes:1429 - [VOLUME-SPLIT] 卷《北境争锋》200 章拆分
+为 2 卷（llm）：[120, 80]
+.2026-09-28 00:11:50.354 | INFO     | apps.volume.services:split_oversized_volumes:1429 - [VOLUME-SPLIT] 卷《穿越觉醒》150 章拆分
+为 2 卷（fallback）：[75, 75]
+..............2026-09-28 00:11:52.759 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望
+值 30 不一致
+2026-09-28 00:11:52.759 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.2026-09-28 00:11:52.947 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:52.948 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.2026-09-28 00:11:53.139 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:53.139 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.2026-09-28 00:11:53.317 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:53.317 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.2026-09-28 00:11:53.492 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:53.492 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.2026-09-28 00:11:53.663 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:53.663 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+..2026-09-28 00:11:53.999 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:54.000 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+...2026-09-28 00:11:54.514 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:54.514 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.2026-09-28 00:11:54.679 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:54.679 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「新卷名」
+..2026-09-28 00:11:55.017 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:55.017 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+.2026-09-28 00:11:55.199 | WARNING  | apps.volume.services:_warn_acts:1019 - [VOLUME] 第1卷幕结束章号 6 与全书统一编号期望值 30 不一致
+2026-09-28 00:11:55.199 | INFO     | apps.volume.services:write_volume:465 - [VOLUME] 写入口同步卷名：第1卷 「第1卷」→「觉醒」
+...................2026-09-28 00:11:55.445 | INFO     | apps.worldview.services:soft_delete_worldview:68 - [级联软删] 世界观 v
+1 及其大纲/卷版本打标删除
+2026-09-28 00:11:55.453 | INFO     | apps.worldview.services:restore_outline:117 - [级联恢复] 大纲 v1（向上到顶 + 向下卷版本）
+.2026-09-28 00:11:55.653 | INFO     | apps.worldview.services:soft_delete_worldview:68 - [级联软删] 世界观 v1 及其大纲/卷版本打标删除
+2026-09-28 00:11:55.663 | INFO     | apps.worldview.services:restore_volume_version:99 - [级联恢复] 卷版本 v1 及其祖先链恢复到顶
+.2026-09-28 00:11:55.867 | INFO     | apps.worldview.services:soft_delete_worldview:68 - [级联软删] 世界观 v1 及其大纲/卷版本打标删除
+2026-09-28 00:11:55.881 | INFO     | apps.worldview.services:restore_worldview:143 - [级联恢复] 世界观 v1（向下大纲/卷版本）
+.2026-09-28 00:11:56.118 | INFO     | apps.worldview.services:soft_delete_outline:46 - [级联软删] 大纲 v1 及其卷版本打标删除
+.2026-09-28 00:11:56.352 | INFO     | apps.worldview.services:soft_delete_volume_version:32 - [级联软删] 卷版本 v1 打标删除
+.2026-09-28 00:11:56.559 | INFO     | apps.worldview.services:soft_delete_worldview:68 - [级联软删] 世界观 v1 及其大纲/卷版本打标删除
+....2026-09-28 00:11:57.314 | WARNING  | apps.worldview.views:put:175 - [WV_DOC] 文档内容被截断: 原始长度=600000, 限制=500000
+.............2026-09-28 00:11:58.306 | WARNING  | apps.worldview.views:_apply_patch_data:104 - [WV_DOC] Patch多处匹配(2次): 
+old_snippet=重复...
+.2026-09-28 00:11:58.308 | WARNING  | apps.worldview.views:_apply_patch_data:100 - [WV_DOC] Patch未匹配: old_snippet=不存在的文
+本...
+..........2026-09-28 00:11:59.657 | ERROR    | apps.worldview.views:post:368 - 阵营索引提取失败: boom
+2026-09-28 00:11:59.676 | ERROR    | apps.worldview.views:post:369 - Traceback (most recent call last):
+  File "/app/apps/worldview/views.py", line 340, in post
+    result = client.invoke([
+        ("system", "你是信息提取助手，严格按要求输出 JSON。"),
+        ("human", faction_user_prompt),
+    ])
+  File "/app/apps/worldview/tests/test_views.py", line 89, in invoke
+    raise self.invoke_error
+RuntimeError: boom
+
+..........2026-09-28 00:12:01.585 | INFO     | apps.worldview.views:_apply_patches:266 - [WV_DOC] patches: applied=1/1,
+ reply_len=0, question_len=0, content_len=5
+..2026-09-28 00:12:01.946 | INFO     | apps.worldview.views:_apply_patches:266 - [WV_DOC] patches: applied=0/0, reply_l
+en=0, question_len=0, content_len=4
+.2026-09-28 00:12:02.144 | INFO     | apps.worldview.views:_apply_patches:266 - [WV_DOC] patches: applied=0/0, reply_le
+n=0, question_len=0, content_len=5
+.2026-09-28 00:12:02.331 | WARNING  | agent.llm_sse:generate:357 - [llm_sse] 解析失败: AI 多次输出格式异常，请重新发送消息或稍后再试
+..2026-09-28 00:12:02.709 | INFO     | apps.worldview.views:_apply_patches:266 - [WV_DOC] patches: applied=1/1, reply_l
+en=13, question_len=8, content_len=10
+.......2026-09-28 00:12:04.051 | INFO     | apps.worldview.services:soft_delete_worldview:68 - [级联软删] 世界观 v1 及其大纲/卷版本打标
+删除
+..2026-09-28 00:12:04.456 | INFO     | apps.worldview.services:soft_delete_worldview:68 - [级联软删] 世界观 v1 及其大纲/卷版本打标删除
+.....2026-09-28 00:12:05.487 | INFO     | apps.worldview.services:soft_delete_worldview:68 - [级联软删] 世界观 v1 及其大纲/卷版本打标删除
+2026-09-28 00:12:05.496 | INFO     | apps.worldview.services:restore_worldview:143 - [级联恢复] 世界观 v1（向下大纲/卷版本）
+....................2026-09-28 00:12:08.500 | WARNING  | novel_agent.middleware:__call__:91 - [TraceIdMiddleware] 写响应头失
+败: immutable
+..2026-09-28 00:12:08.887 | WARNING  | novel_agent.middleware:_write_log:149 - [TraceIdMiddleware] 带 project 写日志失败，降级重试
+: db down
+2026-09-28 00:12:08.887 | WARNING  | novel_agent.middleware:_write_log:152 - [TraceIdMiddleware] 写请求日志失败: db down
+.......2026-09-28 00:12:10.125 | WARNING  | novel_agent.middleware:_write_log:149 - [TraceIdMiddleware] 带 project 写日志失败
+，降级重试: fk broken
+...2026-09-28 00:12:10.667 | INFO     | apps.chapter.services:_process_state_updates:577 - 角色动态状态更新完成，更新 1/1 个角色
+2026-09-28 00:12:10.672 | INFO     | apps.chapter.services:_process_new_characters:634 - 章节定稿发现并创建 1 个新角色（批量索引）
+2026-09-28 00:12:10.686 | INFO     | apps.chapter.services:_process_timeline_events:690 - 章节定稿提取并创建 2 条时间线事件（批量索引）
+2026-09-28 00:12:10.691 | INFO     | apps.chapter.services:_create_character_trajectories:767 - 创建 1 条角色轨迹记录
+2026-09-28 00:12:10.694 | INFO     | apps.chapter.services:extract_and_update_character_states:512 - 章节定稿合并提取完成
+.2026-09-28 00:12:10.892 | INFO     | apps.chapter.services:_process_timeline_events:690 - 章节定稿提取并创建 1 条时间线事件（批量索引）
+2026-09-28 00:12:10.894 | INFO     | apps.chapter.services:extract_and_update_character_states:512 - 章节定稿合并提取完成
+.2026-09-28 00:12:11.075 | INFO     | apps.chapter.services:_process_state_updates:577 - 角色动态状态更新完成，更新 1/1 个角色
+2026-09-28 00:12:11.076 | INFO     | apps.chapter.services:_create_character_trajectories:767 - 创建 1 条角色轨迹记录
+2026-09-28 00:12:11.078 | INFO     | apps.chapter.services:extract_and_update_character_states:512 - 章节定稿合并提取完成
+.2026-09-28 00:12:11.279 | INFO     | apps.chapter.services:_process_new_characters:634 - 章节定稿发现并创建 1 个新角色（批量索引）
+2026-09-28 00:12:11.284 | INFO     | apps.chapter.services:extract_and_update_character_states:512 - 章节定稿合并提取完成
+.2026-09-28 00:12:11.479 | INFO     | apps.chapter.services:_process_state_updates:577 - 角色动态状态更新完成，更新 1/1 个角色
+2026-09-28 00:12:11.480 | INFO     | apps.chapter.services:_create_character_trajectories:767 - 创建 1 条角色轨迹记录
+2026-09-28 00:12:11.482 | INFO     | apps.chapter.services:extract_and_update_character_states:512 - 章节定稿合并提取完成
+...2026-09-28 00:12:12.092 | INFO     | apps.outline.views:post:337 - [OUTLINE] 槽位行升级: pk=110009 → v1
+2026-09-28 00:12:12.128 | INFO     | apps.chapter.services:_process_state_updates:577 - 角色动态状态更新完成，更新 1/2 个角色
+2026-09-28 00:12:12.132 | INFO     | apps.chapter.services:_process_timeline_events:690 - 章节定稿提取并创建 1 条时间线事件（批量索引）
+2026-09-28 00:12:12.136 | INFO     | apps.chapter.services:_create_character_trajectories:767 - 创建 1 条角色轨迹记录
+2026-09-28 00:12:12.138 | INFO     | apps.chapter.services:extract_and_update_character_states:512 - 章节定稿合并提取完成
+.2026-09-28 00:12:12.356 | WARNING  | apps.characters.constants:normalize_relationship_type:49 - 未知关系类型 '师妹'，归一化为 '其他'
+...2026-09-28 00:12:12.900 | INFO     | apps.graph.services:build_trajectories_for_characters:248 - graph.build_traject
+ories: 项目 144483 生成 1 条轨迹边
+.........2026-09-28 00:12:15.376 | WARNING  | agent.adapters.anthropic_adapter:__init__:38 - [AnthropicAdapter] 参数不被当前 
+langchain-anthropic 支持，已回退
+................................................................2026-09-28 00:12:16.411 | WARNING  | agent.parsers.json
+_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: bad
+2026-09-28 00:12:16.429 | WARNING  | agent.llm_client:_on_retry:587 - [LLMClient.ainvoke] 第 1 次尝试失败: 输出中未找到 JSON 内容
+2026-09-28 00:12:17.431 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: bad
+.2026-09-28 00:12:18.708 | WARNING  | agent.parsers.json_parser:parse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: 不是
+ JSON
+2026-09-28 00:12:18.713 | WARNING  | agent.llm_client:_on_retry:587 - [LLMClient.ainvoke] 第 1 次尝试失败: 输出中未找到 JSON 内容
+..2026-09-28 00:12:21.580 | ERROR    | agent.llm:remove_invoke_with_retry:267 - LLM调用失败: bad request, 重试 1/3
+2026-09-28 00:12:21.580 | ERROR    | agent.llm:remove_invoke_with_retry:267 - LLM调用失败: bad request, 重试 2/3
+2026-09-28 00:12:21.580 | ERROR    | agent.llm:remove_invoke_with_retry:267 - LLM调用失败: bad request, 重试 3/3
+.2026-09-28 00:12:21.581 | ERROR    | agent.llm:remove_invoke_with_retry:267 - LLM调用失败: request timed out, 重试 1/4
+2026-09-28 00:12:21.581 | ERROR    | agent.llm:remove_invoke_with_retry:267 - LLM调用失败: request timed out, 重试 2/4
+2026-09-28 00:12:21.581 | ERROR    | agent.llm:remove_invoke_with_retry:267 - LLM调用失败: request timed out, 重试 3/4
+2026-09-28 00:12:21.581 | ERROR    | agent.llm:remove_invoke_with_retry:267 - LLM调用失败: request timed out, 重试 4/4
+......................................................2026-09-28 00:12:21.837 | WARNING  | agent.parsers.json_parser:pa
+rse:115 - [JSONResponseParser] 未找到 JSON，输出前 200 字: 完全没有 JSON
+...........................................................2026-09-28 00:12:21.851 | DEBUG    | agent.thinking:thinking
+_kwargs:98 - [thinking] provider=anthropic model=claude-sonnet-4 不支持思考控制，level=high 已跳过
+..2026-09-28 00:12:21.851 | WARNING  | agent.thinking:thinking_kwargs:110 - [thinking] provider=openai model=o3-mini 无法
+关闭思考，level=none 已跳过（保持供应商默认）
+2026-09-28 00:12:21.851 | WARNING  | agent.thinking:thinking_kwargs:110 - [thinking] provider=deepseek model=deepseek-r
+easoner 无法关闭思考，level=none 已跳过（保持供应商默认）
+..2026-09-28 00:12:21.851 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider=anthropic model=claude-s
+onnet-4 不支持思考控制，level=none 已跳过
+2026-09-28 00:12:21.851 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider=claude model=claude-sonnet
+-4 不支持思考控制，level=none 已跳过
+2026-09-28 00:12:21.851 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider=anthropic model=claude-son
+net-4 不支持思考控制，level=low 已跳过
+2026-09-28 00:12:21.851 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider=claude model=claude-sonnet
+-4 不支持思考控制，level=low 已跳过
+2026-09-28 00:12:21.851 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider=anthropic model=claude-son
+net-4 不支持思考控制，level=medium 已跳过
+2026-09-28 00:12:21.852 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider=claude model=claude-sonnet
+-4 不支持思考控制，level=medium 已跳过
+2026-09-28 00:12:21.852 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider=anthropic model=claude-son
+net-4 不支持思考控制，level=high 已跳过
+2026-09-28 00:12:21.852 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider=claude model=claude-sonnet
+-4 不支持思考控制，level=high 已跳过
+.......2026-09-28 00:12:21.852 | WARNING  | agent.thinking:thinking_kwargs:110 - [thinking] provider=openai model=gpt-4
+o 无法关闭思考，level=none 已跳过（保持供应商默认）
+.2026-09-28 00:12:21.852 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider=qwen model=qwen-max 不支持思考
+控制，level=none 已跳过
+2026-09-28 00:12:21.852 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider= model=x 不支持思考控制，level=non
+e 已跳过
+2026-09-28 00:12:21.852 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider=qwen model=qwen-max 不支持思考控
+制，level=low 已跳过
+2026-09-28 00:12:21.853 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider= model=x 不支持思考控制，level=low
+ 已跳过
+2026-09-28 00:12:21.853 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider=qwen model=qwen-max 不支持思考控
+制，level=medium 已跳过
+2026-09-28 00:12:21.853 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider= model=x 不支持思考控制，level=med
+ium 已跳过
+2026-09-28 00:12:21.853 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider=qwen model=qwen-max 不支持思考控
+制，level=high 已跳过
+2026-09-28 00:12:21.853 | DEBUG    | agent.thinking:thinking_kwargs:98 - [thinking] provider= model=x 不支持思考控制，level=hig
+h 已跳过
+...............2026-09-28 00:12:29.639 | WARNING  | apps.generation.services:_loop:57 - [apps.generation] 任务 #5195 心跳刷新
+失败: db down
+.2026-09-28 00:12:30.892 | WARNING  | apps.generation.services:reap_stale_tasks:379 - [apps.generation] 回收僵死任务 1 个: [51
+96]
+...............................
+----------------------------------------------------------------------
+Ran 2602 tests in 380.854s
+
+OK
+Preserving test database for alias 'default'...
+Found 2602 test(s).
+System check identified no issues (0 silenced).
+seed 完成：服务商 新增 8 / 更新 0，模型 新增 21 / 更新 0
+seed 完成：服务商 新增 0 / 更新 8，模型 新增 0 / 更新 21
+seed 完成：服务商 新增 8 / 更新 0，模型 新增 21 / 更新 0
+seed 完成：服务商 新增 0 / 更新 8，模型 新增 0 / 更新 21
+seed 完成：服务商 新增 8 / 更新 0，模型 新增 21 / 更新 0
+--reset：已清空 30 条预设（含级联模型）
+seed 完成：服务商 新增 8 / 更新 0，模型 新增 21 / 更新 0

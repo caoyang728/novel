@@ -20,6 +20,26 @@
   --glass-shadow: 0 8px 32px rgba(2, 6, 23, 0.45);
   --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
+  // 交互叠层（暗色基线 = 白色低透明叠加；亮色由 theme-light.scss 反转为深色低透明）
+  --overlay-faint: rgba(255, 255, 255, 0.02);   // 极弱底色：表头 / 斑马纹
+  --overlay-subtle: rgba(255, 255, 255, 0.03);  // 弱底色：面板 / 内嵌块
+  --overlay-weak: rgba(255, 255, 255, 0.04);    // 条目底色 / 输入框
+  --overlay-soft: rgba(255, 255, 255, 0.06);    // 悬停底色
+  --overlay: rgba(255, 255, 255, 0.10);         // 激活 / 抬升底色
+  --overlay-strong: rgba(255, 255, 255, 0.15);  // 进度条轨道 / 强对比底色
+
+  // 分隔线（暗色为白线，亮色反转为深线）
+  --line-faint: rgba(255, 255, 255, 0.06);
+  --line: rgba(255, 255, 255, 0.10);
+  --line-strong: rgba(255, 255, 255, 0.15);
+
+  // 滚动条
+  --scrollbar-thumb: rgba(255, 255, 255, 0.15);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.25);
+
+  // 代码 / 终端块底色（暗色为深色内嵌块，亮色反转为浅灰内嵌块）
+  --code-bg: rgba(15, 23, 42, 0.60);
+
   // 主色
   --primary: #818cf8;
   --primary-dark: #6366f1;
@@ -56,4 +76,30 @@
   --transition-fast: 0.15s ease;
   --transition-normal: 0.25s ease;
   --transition-slow: 0.4s ease;
+
+  // 书籍卡片（首页书架）—— 暗色基线，亮色由 theme-light.scss 覆盖
+  --book-bg-1: rgba(45, 55, 72, 0.95);
+  --book-bg-2: rgba(30, 41, 59, 0.98);
+  --book-bg-3: rgba(26, 35, 50, 0.99);
+  --book-border: rgba(70, 80, 100, 0.6);
+  --book-divider: rgba(70, 80, 100, 0.4);
+  --book-shadow: rgba(0, 0, 0, 0.5);
+  --book-shadow-soft: rgba(0, 0, 0, 0.2);
+  --book-inset: rgba(0, 0, 0, 0.1);
+  --book-footer-bg: rgba(0, 0, 0, 0.1);
+  --book-title: #f1f5f9;
+  --book-title-shadow: rgba(0, 0, 0, 0.3);
+  --book-desc: rgba(156, 163, 175, 0.85);
+  --book-date: rgba(107, 114, 128, 0.8);
+  --book-menu: rgba(156, 163, 175, 0.6);
+
+  // 时间线页（筛选栏 / 视图切换 / 年份吸顶条）—— 暗色基线，亮色由 theme-light.scss 覆盖
+  --tl-field-bg: rgba(30, 41, 59, 0.5);
+  --tl-field-border: rgba(91, 106, 122, 0.4);
+  --tl-option-bg: #1f2937;
+  --tl-option-text: #f9fafb;
+  --tl-toggle-bg: rgba(30, 41, 59, 0.6);
+  --tl-toggle-border: rgba(75, 85, 99, 0.4);
+  --tl-toggle-hover-bg: rgba(75, 85, 99, 0.3);
+  --tl-marker-bg: rgba(15, 23, 42, 0.98);
 }

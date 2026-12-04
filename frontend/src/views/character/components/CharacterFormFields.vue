@@ -1,53 +1,106 @@
 <template>
   <div class="char-fields">
     <!-- 结构化字段 -->
-    <div v-if="tab === 'all' || tab === 'basic'" class="fields-section-title">
-      <span class="title-bar"></span>基础身份
+    <div
+      v-if="tab === 'all' || tab === 'basic'"
+      class="fields-section-title"
+    >
+      <span class="title-bar" />基础身份
     </div>
-    <div v-if="tab === 'all' || tab === 'basic'" class="fields-grid">
+    <div
+      v-if="tab === 'all' || tab === 'basic'"
+      class="fields-grid"
+    >
       <div class="field-item">
         <label class="field-label">角色名称<span class="req">*</span></label>
-        <el-input v-model="form.name" placeholder="输入角色名称" :maxlength="100" />
+        <el-input
+          v-model="form.name"
+          placeholder="输入角色名称"
+          :maxlength="100"
+        />
       </div>
       <div class="field-item">
         <label class="field-label">性别</label>
-        <el-select v-model="form.gender" placeholder="选择性别">
-          <el-option v-for="o in GENDER_OPTIONS" :key="o" :label="o" :value="o" />
+        <el-select
+          v-model="form.gender"
+          placeholder="选择性别"
+        >
+          <el-option
+            v-for="o in GENDER_OPTIONS"
+            :key="o"
+            :label="o"
+            :value="o"
+          />
         </el-select>
       </div>
       <div class="field-item">
         <label class="field-label">角色定位</label>
-        <el-select v-model="form.role_type" placeholder="选择定位">
-          <el-option v-for="o in ROLE_OPTIONS" :key="o" :label="o" :value="o" />
+        <el-select
+          v-model="form.role_type"
+          placeholder="选择定位"
+        >
+          <el-option
+            v-for="o in ROLE_OPTIONS"
+            :key="o"
+            :label="o"
+            :value="o"
+          />
         </el-select>
       </div>
       <div class="field-item">
         <label class="field-label">年龄</label>
-        <el-input-number v-model="form.age" class="field-control" :min="0" :max="9999" controls-position="right" placeholder="如：25" />
+        <el-input-number
+          v-model="form.age"
+          class="field-control"
+          :min="0"
+          :max="9999"
+          controls-position="right"
+          placeholder="如：25"
+        />
       </div>
       <div class="field-item field-full">
         <label class="field-label">身份/称号</label>
-        <el-input v-model="form.identity" placeholder="如：青云门执法堂首座" />
+        <el-input
+          v-model="form.identity"
+          placeholder="如：青云门执法堂首座"
+        />
       </div>
       <div class="field-item field-full">
         <label class="field-label">势力/阵营</label>
-        <el-input v-model="form.faction" placeholder="多个势力用逗号分隔" />
+        <el-input
+          v-model="form.faction"
+          placeholder="多个势力用逗号分隔"
+        />
       </div>
       <div class="field-item field-full">
         <label class="field-label">标签</label>
-        <el-input v-model="form.tagline" placeholder="一句话人物签名/标签" />
+        <el-input
+          v-model="form.tagline"
+          placeholder="一句话人物签名/标签"
+        />
       </div>
     </div>
 
     <!-- Markdown 内容 -->
-    <div v-if="tab === 'all' || tab === 'content'" class="fields-section-title">
-      <span class="title-bar"></span>角色内容
+    <div
+      v-if="tab === 'all' || tab === 'content'"
+      class="fields-section-title"
+    >
+      <span class="title-bar" />角色内容
       <span class="section-hint">Markdown 格式，## 标题划分章节</span>
-      <el-button size="small" text class="template-btn" @click="handleInsertTemplate">
+      <el-button
+        size="small"
+        text
+        class="template-btn"
+        @click="handleInsertTemplate"
+      >
         插入{{ genreLabel }}模板
       </el-button>
     </div>
-    <div v-if="tab === 'all' || tab === 'content'" class="content-editor">
+    <div
+      v-if="tab === 'all' || tab === 'content'"
+      class="content-editor"
+    >
       <el-input
         v-model="form.content"
         type="textarea"

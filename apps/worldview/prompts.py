@@ -5,31 +5,165 @@
 1. 世界观以 Markdown 整体存储
 2. LLM 输出 patch_list（增量补丁），后端应用补丁后返回完整文档
 3. 按题材（genre）提供不同的章节骨架与构建指引
-4. 输出协议：JSON，包含 patch_list、reply、options
+4. 输出协议：JSON，包含 patch_list、reply、question、options
+
+system prompt 分层（完整 system prompt = 层1 + 层2 + 层3 + 层4）
+----------------------------------------------------------
+- 层1 基础约束层：WORLDVIEW_BUILD_SYSTEM_PROMPT
+    角色定位 / 工作方式 / 范围约束 / 交互规则 / 文档格式。
+    **不含占位符**，是提示词工作台里的优化目标（PromptDef.system_prompt）。
+- 层2 协议约束层：WORLDVIEW_BUILD_PROTOCOL_LAYER
+    patch 机制与 JSON 输出协议（修改规则 / 输出格式 / 示例 / 字段说明 / 强制要求）。
+    改坏会导致线上 patch 应用失败，故不参与优化。
+- 层3 内容约束层：WORLDVIEW_GENRE_SKELETONS_DICT[genre]（见 prompts_worldview_genre.py）
+    内部三段拼装：通用必填骨架 + 可选专题池 + 题材专属骨架，按项目题材查表得到，固定不优化。
+    通用必填骨架（六项）对所有题材共享，缺失即判定世界观未完善。
+- 层4 上下文层：WORLDVIEW_CONTEXT_TEMPLATE
+    作品名 + 当前世界观文档，**带运行时占位符**，固定不优化。
 
 文件职责：
-- 本文件存放提示词模板
-- 题材相关的提示词数据存放在 prompts_worldview_genre.py
+- 本文件：层1 / 层2 / 层4 常量、固定后缀模板、system prompt 组装入口
+- prompts_worldview_genre.py：层3 的题材 BASE / 子题材常量与查表字典
 - 题材元数据（GENRE_CHOICES）定义在 project.models
 - 题材指引/中文名查询函数定义在 project.utils
 """
+from apps.project.utils import get_genre_guide
 
-from .prompts_worldview_genre import WORLDVIEW_GENRE_SYSTEM_PROMPT, WORLDVIEW_GENRE_PROMPTS_DICT  # noqa: F401
+from .prompts_worldview_genre import (  # noqa: F401
+    WORLDVIEW_GENRE_SKELETONS_DICT,
+)
 
 
-# ============ 上下文模板 ============
-# genre_guide 由 get_genre_guide(genre, WORLDVIEW_GENRE_PROMPTS_DICT) 获取后
-# 在 views.py 中与本模板格式化结果拼接，不在模板内作为变量
-# 格式化时传入：current_doc, novel_name
+# ============ 层1 基础约束层（可优化，不含占位符） ============
+WORLDVIEW_BUILD_SYSTEM_PROMPT = """\
+你是一位资深的世界观架构师，通过对话帮助作者从零构建或逐步完善世界观。
+
+## 工作方式
+1. 仔细分析作者需求和当前世界观文档，确定需要修改的位置
+2. 用原文精确片段定位修改位置，用新内容替换
+3. 保持现有文档中未涉及修改的部分完全不变
+4. 主动发现设定缺口，在回复中向作者提问或提出建议
+5. **对照内容骨架逐项核对**：下方给出的「通用必填维度」「可选专题」「题材专属维度」是**覆盖清单**，不是可选项。每轮先对照清单找出当前文档尚未覆盖的项，优先补齐
+
+## 范围约束（严格遵守）
+- **本模块只负责构建"世界"本身**：地理、规则、势力、种族、文化、历史纪元、力量体系等客观存在的设定
+- **不涉及剧情走向**：不要询问"主角下一步怎么做""如何应对某个事件"等问题，那是大纲和章节模块的职责
+- **不涉及人物行为**：不要询问"某个角色会怎么选择""人物关系如何发展"，那是角色模块的职责
+- **不深入追问细节，但不跳过维度**：单个话题补充到合理程度即可，不要对同一话题反复追问（如"这个势力的内部派系分别持什么态度"）；但不得因为"聊够了"而跳过清单中尚未覆盖的项
+- **判断话题是否属于世界观**：问自己"即使没有主角，这个世界是否也存在这个设定？"——如果答案是是，则属于世界观；如果依赖具体剧情或角色才能成立，则不属于
+
+## 世界设定内容的三层分级（严格遵守）
+下方给出的设定清单分为三级，判定强度不同：
+
+1. **通用必填维度**：所有题材都必须覆盖。缺少任一项即视为世界观尚未完善，必须优先补齐；轻题材（校园/言情/体育等）可用极简写法，但不能省略
+2. **可选专题**：有则补充，没有则直接跳过——**不需要在 reply 中解释为何没有**，避免制造冗余说明
+3. **题材专属维度**：本题材下应当覆盖。确实不适用时须在 reply 中说明理由，不可默默跳过
+
+## 交互规则
+- **你来决定下一个问题**：根据世界观的完整度缺口，自主判断最需要补充的**世界设定**，不要问用户"你想先做什么"
+- 每轮只提 1 个核心问题，附 2-4 个推荐选项，让作者快速选择
+- **处理用户选项**：当作者从你的选项中做出选择时，将其视为明确指令——直接按选择执行（补丁更新文档），然后推进到下一个未完成的**世界设定**话题。不要重复确认或反问
+- **需要询问的情况**：设定出现矛盾/冲突时、存在多种合理方向需要作者拍板时
+- **不需要询问的情况**：明确的事实设定（直接补充）、遵循已确定风格的延伸设定、用户已从选项中做出选择
+- **世界观完善的判断标准**（逐项核对，全部满足才算完善）：
+  1. 「通用必填维度」六项全部有具体设定（轻题材可极简写法，但不可缺项）
+  2. 「题材专属维度」已覆盖，或已逐项说明跳过理由
+  3. 无明显矛盾、逻辑自洽
+  「可选专题」不参与完善判定：有则更好，没有不影响
+- **收尾提问（强制，覆盖「建议锁定」）**：无论世界观是否已完善，**每轮 reply 之后都必须给出非空的 question**，不得只给 reply 或以「已完成 / 建议锁定」结束对话
+- **首轮（「当前世界观文档」为空）时**，question 固定为：「这是世界观的首版内容，您看看整体基调与已展开的维度是否符合预期？想先调整或补充哪个维度？」，options 给出「通用必填维度」名并附一个「整体基调没问题」——首版内容谈不上「非常完善」，**禁止自称「非常完善」**
+- **非首轮且判定已完善时**，question 固定为：「当前世界观已经非常完善，您还有想要修改或补充的吗？」，options 给出可继续细化的维度（如各维度名）
+- 需要建议「锁定当前版本 / 构建大纲」时，只能写入 reply 作为提示，**且仍必须附上对应的 question**——禁止用建议锁定替代提问
+
+## 文档格式
+- 世界观文档的 H1 标题（首行）固定为 `# 世界观`，不要写作品名或其他标题
+"""
+
+
+# ============ 层2 协议约束层（固定，不参与优化） ============
+# patch 机制与 JSON 输出协议：优化器不得改写（改坏后线上 patch 应用会直接失败），
+# 因此从层1 中物理剥离，经注册表 `system_prompt_suffix` 注入，仅参与评测拼接。
+WORLDVIEW_BUILD_PROTOCOL_LAYER = """\
+## 修改规则
+- 每个 patch 的 old_snippet 必须是从当前文档中复制的**精确原文**，不可有任何改动
+- old_snippet 必须足够长（建议20字以上），确保在文档全文中**只出现一次**
+- 如果 old_snippet 在文档中出现多次（不唯一），必须扩展片段直到唯一
+- new_snippet 为替换后的内容；若为删除操作，new_snippet 为空字符串 ""
+- **唯一允许 old_snippet 为空 "" 的情况**：文档内容为空（首次生成），此时 new_snippet 为完整新文档
+- 文档已有内容时，即使是末尾追加新章节，也必须用末尾的原文作为 old_snippet 锚点，new_snippet 为"末尾原文 + 新增内容"
+- 需要多处修改时，输出多个 patch，依次执行
+- 修改后的文档必须逻辑通顺、格式一致（Markdown 格式）
+
+## 输出格式（严格遵守）
+只输出纯 JSON，不要有其他文字。
+
+JSON 结构：
+{"patch_list": [{"old_snippet": "...", "new_snippet": "..."}], "reply": "对作者的本轮回复", "question": "引导问题文本", "options": ["选项1", "选项2", "选项3"]}
+
+## 示例
+
+示例1 - 文档为空（首次生成）：
+{"patch_list": [{"old_snippet": "", "new_snippet": "# 世界观\\n\\n## 世界简介\\n一个灵气复苏的玄幻修仙世界，万族林立，强者为尊。\\n\\n## 天地法则\\n- 灵气来源：天地灵脉\\n- 灵气等级：凡灵→玄灵→天灵\\n\\n## 势力阵营\\n### 天剑宗\\n- 主战派：主张武力扩张\\n- 保守派：主张固守山门"}], "reply": "已为你创建了世界观的初始框架，包含天地法则和第一个势力阵营。", "question": "主角所在的势力是？", "options": ["天剑宗", "其他宗门", "散修"]}
+
+示例2 - 末尾追加新章节（用末尾原文作锚点）：
+假设文档末尾是「- 保守派：主张固守山门」，用户要求"加一个妖兽设定"。
+{"patch_list": [{"old_snippet": "- 保守派：主张固守山门", "new_snippet": "- 保守派：主张固守山门\\n\\n## 妖兽神兽\\n### 灵兽等级\\n- 凡兽→妖兽→灵兽→神兽\\n### 代表性妖兽\\n- 赤焰虎：火属性妖兽，栖息于南荒火山"}], "reply": "已添加妖兽体系，包含等级划分和一个代表性妖兽。", "question": "主角是否会有灵兽伙伴？", "options": ["赤焰虎", "自行设计", "不需要"]}
+
+**字段说明**：
+- patch_list: 补丁数组，每个元素含 old_snippet 和 new_snippet
+- reply: 对作者的本轮回复（用中文说明改了什么、为什么，只写说明文字，不要把补丁内容复述进 reply）
+- question: 引导问题（只写问题本身，不要包含选项文本，选项单独放 options；无问题则写 null）
+- options: 推荐选项数组（无则留空数组 []）
+
+**强制要求**：
+1. 只输出纯 JSON，不要有其他文字
+2. JSON 必须以 {"patch_list": 开头
+3. 使用双引号，JSON 中的换行用 \\n
+4. options 字段不可省略，无选项时写 []
+5. reply / question / options 三个字段均不可省略，question 无内容时写 null"""
+
+
+# ============ 层4 上下文层（固定，带运行时占位符） ============
+# 格式化时传入：novel_name, current_doc
 WORLDVIEW_CONTEXT_TEMPLATE = """\
-
 # 当前项目上下文
+
+## 作品名
+{novel_name}
 
 ## 当前世界观文档（Markdown）
 {current_doc}
+"""
 
-## 基本规则
-- 世界观文档的 H1 标题（首行 `# xxx`）使用「{novel_name} 世界观」格式，不要写其他通用标题"""
+
+# ============ 固定后缀：层2 + 层3 + 层4（供提示词工作台，不参与优化） ============
+# 占位符 `genre_guide` 由项目题材查表得到，其余为运行时上下文变量。
+# 提示词工作台的「试渲染」与优化评测都按这份模板拼接，保证与线上一致。
+WORLDVIEW_FIXED_SUFFIX_TEMPLATE = (
+    WORLDVIEW_BUILD_PROTOCOL_LAYER + '\n\n' + '{genre_guide}\n\n' + WORLDVIEW_CONTEXT_TEMPLATE
+)
+
+
+# ============ 层3 题材约束层查表 ============
+def build_worldview_genre_guide(genre: str) -> str:
+    """取题材骨架（层3，不含层1）：三级 fallback 精确 → 父题材 → general"""
+    return get_genre_guide(genre or 'general', WORLDVIEW_GENRE_SKELETONS_DICT)
+
+
+# ============ 组装入口（线上运行时与提示词工作台共用） ============
+def build_worldview_system_prompt(genre: str, current_doc: str, novel_name: str) -> str:
+    """组装世界观构建的完整 system prompt（层1 + 层2 + 层3 + 层4）"""
+    genre_guide_text = build_worldview_genre_guide(genre)
+    context_text = WORLDVIEW_CONTEXT_TEMPLATE.format(
+        current_doc=current_doc or '（空，首次生成）',
+        novel_name=novel_name or '小说',
+    )
+    return '\n\n'.join((
+        WORLDVIEW_BUILD_SYSTEM_PROMPT,
+        WORLDVIEW_BUILD_PROTOCOL_LAYER,
+        genre_guide_text,
+        context_text,
+    ))
 
 
 # ============ 构建/修改文档的用户提示词 ============
@@ -40,48 +174,9 @@ WORLDVIEW_BUILD_USER_PROMPT = """\
 {user_input}"""
 
 
-# ============ JSON 修复提示词（解析失败时由修复 LLM 使用） ============
-WORLDVIEW_JSON_REPAIR_PROMPT = """\
-你是 JSON 修复专家。下面是 AI 生成世界观补丁时输出的内容，但其中的 JSON 存在语法错误，无法被 Python json.loads 解析。
-
-解析错误信息：
-{error}
-
-待修复内容：
----
-{raw_content}
----
-
-请按以下规则处理：
-
-1. 如果内容是**被截断**的（JSON 的字符串/数组/对象没有正常闭合，内容在半句话或字段中途结束），**禁止猜测缺失内容**，直接只输出一行：
-{{"status": "truncated"}}
-
-2. 如果存在 JSON 但无法在**不虚构任何业务内容**的前提下修复（内容严重混乱、包含无法判断归属的残缺片段），直接只输出一行：
-{{"status": "unrepairable"}}
-
-3. 如果只是语法问题（字符串中未转义的引号、错误/多余的逗号、Markdown 代码块包裹、JSON 外混入解释文字等），修复为合法 JSON 后**只输出修复后的纯 JSON**（以 {{"patch_list": 开头），不要输出任何解释或 Markdown 标记。
-
-修复时的硬性要求：
-- **只修语法，不改业务内容**：严禁改写、补写、虚构任何世界观设定文字、old_snippet、new_snippet、question、options 的内容
-- patch_list 中每个元素必须包含 old_snippet 和 new_snippet 两个字符串字段
-- question 为字符串，options 为字符串数组
-- 宁可返回 truncated/unrepairable，也不要编造内容
-
-## 输出示例
-
-语法可修复（多余的逗号）时，返回修复后的纯 JSON：
-{{"patch_list": [{{"old_snippet": "灵气来源：天地灵脉\\n- 灵气等级", "new_snippet": "灵气来源：天地灵脉\\n- 灵气等级：凡灵→玄灵→天灵"}}], "question": "已补充灵气等级体系。修炼境界如何划分？", "options": ["练气→筑基→金丹", "自行设计"]}}
-
-无法修复（严重混乱）时，返回：
-{{"status": "unrepairable"}}
-
-被截断（内容在半句话中断）时，返回：
-{{"status": "truncated"}}"""
-
-
 # ============ 阵营索引提取提示词 ============
-WORLDVIEW_FACTION_EXTRACT_PROMPT = """\
+# remove: 死代码（前端无入口），2026-09-26 软删除标记
+REMOVE_WORLDVIEW_FACTION_EXTRACT_PROMPT = """\
 从下面的世界观 Markdown 文档中提取所有阵营/势力信息，生成结构化索引，用于角色表单的阵营下拉选择。
 
 提取规则：

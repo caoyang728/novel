@@ -5,7 +5,8 @@ from .views import (
     # 会话
     ApiWorldviewStreamView,
     # 阵营提取
-    ApiWorldviewFactionExtractView,
+    # remove: 死代码（前端无入口），2026-09-26 软删除标记
+    # ApiWorldviewFactionExtractView,
     # 版本管理
     ApiWorldviewVersionsView,
     ApiWorldviewVersionSaveView,
@@ -14,6 +15,7 @@ from .views import (
     ApiWorldviewVersionLockView,
     ApiWorldviewVersionUnlockView,
     ApiWorldviewVersionDeleteView,
+    ApiWorldviewVersionRestoreView,
 )
 
 urlpatterns = [
@@ -22,7 +24,8 @@ urlpatterns = [
     # 会话
     path('api/projects/<int:project_id>/worldviews/stream/', ApiWorldviewStreamView.as_view(), name='api_worldview_stream'),
     # 阵营提取
-    path('api/projects/<int:project_id>/worldviews/factions/extract/', ApiWorldviewFactionExtractView.as_view(), name='api_worldview_faction_extract'),
+    # remove: 死代码（前端无入口），2026-09-26 软删除标记
+    # path('api/projects/<int:project_id>/worldviews/factions/extract/', ApiWorldviewFactionExtractView.as_view(), name='api_worldview_faction_extract'),
     # 版本管理（save/update 无 id，需排在 <int:version_id>/ 之前）
     path('api/projects/<int:project_id>/worldviews/versions/', ApiWorldviewVersionsView.as_view(), name='api_worldview_versions'),
     path('api/projects/<int:project_id>/worldviews/versions/save/', ApiWorldviewVersionSaveView.as_view(), name='api_worldview_version_save'),
@@ -32,4 +35,5 @@ urlpatterns = [
     path('api/projects/<int:project_id>/worldviews/versions/<int:version_id>/lock/', ApiWorldviewVersionLockView.as_view(), name='api_worldview_version_lock'),
     path('api/projects/<int:project_id>/worldviews/versions/<int:version_id>/unlock/', ApiWorldviewVersionUnlockView.as_view(), name='api_worldview_version_unlock'),
     path('api/projects/<int:project_id>/worldviews/versions/<int:version_id>/delete/', ApiWorldviewVersionDeleteView.as_view(), name='api_worldview_version_delete'),
+    path('api/projects/<int:project_id>/worldviews/versions/<int:version_id>/restore/', ApiWorldviewVersionRestoreView.as_view(), name='api_worldview_version_restore'),
 ]

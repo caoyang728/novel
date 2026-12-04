@@ -17,6 +17,8 @@ class Note(models.Model):
     content = models.TextField(verbose_name='随手记内容')
     title = models.CharField(max_length=200, blank=True, verbose_name='标题')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='unused', verbose_name='状态')
+    # 随手记不参与向量检索
+    # 因此软删与否都不需要同步知识库向量，也没有对应的索引触发点
     is_deleted = models.BooleanField(default=False, verbose_name='是否删除')
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='更新时间')

@@ -254,9 +254,10 @@
 
 // 对话框主体：.app-glass-dialog 直接就是 .el-dialog 元素
 .app-glass-dialog {
+  // 这里刻意不加 backdrop-filter：背景已接近不透明（alpha .95），模糊几乎不可见，
+  // 但它是弹窗内滚动内容的祖先层，滚动时会被逐帧重新模糊（实测滚动中位帧间隔 49.7ms → 35.3ms）。
+  // 页面级毛玻璃效果由 .el-overlay 的 blur(6px) 承担。
   background: rgba(30, 41, 59, 0.95) !important;
-  backdrop-filter: blur(24px) saturate(140%);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: var(--radius-lg) !important;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.1);
@@ -423,15 +424,8 @@
   }
 }
 
-// Tooltip
-.el-tooltip__popper {
-  background: rgba(31, 41, 55, 0.95) !important;
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--glass-border) !important;
-  border-radius: var(--radius-sm) !important;
-  box-shadow: var(--glass-shadow) !important;
-  color: var(--text-primary) !important;
-}
+// Tooltip：Element Plus 2.9 的 tooltip 浮层容器 class 为 .el-popper（旧的 .el-tooltip__popper 已废弃）
+// 注：导航轨道悬停气泡已改为 AppSideRail 自绘的原位膨胀气泡（rail-bubble），不使用 el-tooltip，无全局样式。
 
 // Divider
 .el-divider {

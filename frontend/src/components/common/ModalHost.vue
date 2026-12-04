@@ -1,6 +1,9 @@
 <template>
   <!-- 命令式弹窗宿主：渲染 utils/modal.js 推入 modalStack 的弹窗 -->
-  <template v-for="m in modalStack" :key="m.id">
+  <template
+    v-for="m in modalStack"
+    :key="m.id"
+  >
     <!-- 确认弹窗 -->
     <AppConfirmModal
       v-if="m.kind === 'confirm'"
@@ -24,7 +27,10 @@
       @cancel="() => handleModalCancel(m)"
     >
       <VNodeRenderer :vnode="m.bodyVnode" />
-      <template v-if="m.footerVnode" #footer>
+      <template
+        v-if="m.footerVnode"
+        #footer
+      >
         <VNodeRenderer :vnode="m.footerVnode" />
       </template>
     </AppModal>

@@ -12,12 +12,22 @@
       <div class="compare-chapter-list glass-surface">
         <div class="compare-list-header">
           修改章节
-          <el-tag size="small" type="primary" effect="dark" round>
+          <el-tag
+            size="small"
+            type="primary"
+            effect="dark"
+            round
+          >
             {{ modifiedKeys.length }}
           </el-tag>
         </div>
         <div class="compare-list-body">
-          <div v-if="modifiedKeys.length === 0" class="compare-list-empty">暂无修改</div>
+          <div
+            v-if="modifiedKeys.length === 0"
+            class="compare-list-empty"
+          >
+            暂无修改
+          </div>
           <div
             v-for="cn in modifiedKeys"
             :key="cn"
@@ -39,48 +49,97 @@
           <div class="compare-content-header">
             <template v-if="titleChanged">
               <span class="title-original">第{{ currentChapterNumber }}章: {{ currentMod.original.title }}</span>
-              <el-icon class="title-arrow"><Right /></el-icon>
+              <el-icon class="title-arrow">
+                <Right />
+              </el-icon>
               <span class="title-modified">第{{ currentChapterNumber }}章: {{ currentMod.modified.title }}</span>
             </template>
-            <span v-else class="title-modified">
+            <span
+              v-else
+              class="title-modified"
+            >
               第{{ currentChapterNumber }}章: {{ currentMod.modified.title }}
             </span>
-            <el-tag v-if="streaming" size="small" type="warning" effect="plain" class="streaming-tag">
+            <el-tag
+              v-if="streaming"
+              size="small"
+              type="warning"
+              effect="plain"
+              class="streaming-tag"
+            >
               生成中...
             </el-tag>
           </div>
 
           <div class="compare-content-body">
             <!-- 流式生成中：双栏 textarea -->
-            <div v-if="streaming" class="compare-streaming">
+            <div
+              v-if="streaming"
+              class="compare-streaming"
+            >
               <div class="streaming-col">
-                <div class="streaming-label">修改前</div>
-                <textarea class="streaming-textarea" readonly :value="streamingOriginal" />
+                <div class="streaming-label">
+                  修改前
+                </div>
+                <textarea
+                  class="streaming-textarea"
+                  readonly
+                  :value="streamingOriginal"
+                />
               </div>
               <div class="streaming-col">
-                <div class="streaming-label">修改后（生成中...）</div>
-                <textarea ref="streamingTextareaEl" class="streaming-textarea" readonly :value="streamingText" />
+                <div class="streaming-label">
+                  修改后（生成中...）
+                </div>
+                <textarea
+                  ref="streamingTextareaEl"
+                  class="streaming-textarea"
+                  readonly
+                  :value="streamingText"
+                />
               </div>
             </div>
 
             <!-- 完成后：行级 diff -->
-            <div v-else class="diff-rows">
+            <div
+              v-else
+              class="diff-rows"
+            >
               <div class="diff-row diff-row-header">
-                <div class="diff-cell">修改前</div>
-                <div class="diff-cell diff-cell-right">修改后</div>
+                <div class="diff-cell">
+                  修改前
+                </div>
+                <div class="diff-cell diff-cell-right">
+                  修改后
+                </div>
               </div>
-              <div v-for="(p, idx) in diffPairs" :key="idx" class="diff-row">
-                <div class="diff-cell" :class="cellClass(p.left, 'del')">
+              <div
+                v-for="(p, idx) in diffPairs"
+                :key="idx"
+                class="diff-row"
+              >
+                <div
+                  class="diff-cell"
+                  :class="cellClass(p.left, 'del')"
+                >
                   <span class="diff-line-content">{{ p.left.line || ' ' }}</span>
                 </div>
-                <div class="diff-cell diff-cell-right" :class="cellClass(p.right, 'add')">
+                <div
+                  class="diff-cell diff-cell-right"
+                  :class="cellClass(p.right, 'add')"
+                >
                   <span class="diff-line-content">{{ p.right.line || ' ' }}</span>
                 </div>
               </div>
             </div>
           </div>
         </template>
-        <div v-else class="compare-content-empty">选择章节查看对比</div>
+        <div
+          v-else
+          class="compare-content-empty"
+        >
+          选择章节查看对比
+        </div>
       </div>
 
       <!-- 右：AI 对话 -->
@@ -89,8 +148,14 @@
           <el-icon><ChatDotRound /></el-icon>
           <span>AI 对话</span>
         </div>
-        <div ref="chatMessagesEl" class="compare-chat-messages">
-          <div v-if="chatMessages.length === 0" class="compare-chat-empty">
+        <div
+          ref="chatMessagesEl"
+          class="compare-chat-messages"
+        >
+          <div
+            v-if="chatMessages.length === 0"
+            class="compare-chat-empty"
+          >
             <span v-if="chatDisabled">章节处理中，请稍候...</span>
             <span v-else>可继续输入指令调整内容</span>
           </div>
@@ -100,8 +165,12 @@
             class="compare-msg"
             :class="msg.role"
           >
-            <div class="compare-msg-avatar">{{ msg.role === 'user' ? '我' : 'AI' }}</div>
-            <div class="compare-msg-bubble">{{ msg.content }}</div>
+            <div class="compare-msg-avatar">
+              {{ msg.role === 'user' ? '我' : 'AI' }}
+            </div>
+            <div class="compare-msg-bubble">
+              {{ msg.content }}
+            </div>
           </div>
         </div>
         <div class="compare-chat-input-row">
@@ -128,10 +197,18 @@
     </div>
 
     <template #footer>
-      <AppButton :disabled="saving" @click="$emit('cancel')">
+      <AppButton
+        :disabled="saving"
+        @click="$emit('cancel')"
+      >
         <el-icon><Close /></el-icon> 取消修改
       </AppButton>
-      <AppButton variant="accent" :loading="saving" :disabled="streaming" @click="$emit('save')">
+      <AppButton
+        variant="accent"
+        :loading="saving"
+        :disabled="streaming"
+        @click="$emit('save')"
+      >
         <el-icon><Check /></el-icon> 保存修改
       </AppButton>
     </template>
@@ -381,7 +458,7 @@ watch(
   }
 
   &:hover {
-    background: rgba(255, 255, 255, 0.06);
+    background: var(--overlay-soft);
   }
 
   &.active {
@@ -518,7 +595,7 @@ watch(
   }
 
   &.diff-cell-empty {
-    background: rgba(255, 255, 255, 0.02);
+    background: var(--overlay-faint);
   }
 }
 
@@ -566,7 +643,7 @@ watch(
   }
 
   .compare-msg-bubble {
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--overlay-weak);
     border: 1px solid var(--glass-border);
     border-radius: var(--radius-sm);
     padding: 8px 10px;

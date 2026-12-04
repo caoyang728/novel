@@ -4,8 +4,8 @@ from .models import WorldView, WorldViewChatHistory
 
 @admin.register(WorldView)
 class WorldViewAdmin(admin.ModelAdmin):
-    list_display = ('project', 'version', 'is_finalized', 'is_deleted', 'created_at', 'updated_at')
-    list_filter = ('is_finalized', 'is_deleted')
+    list_display = ('project', 'version', 'is_locked', 'is_deleted', 'created_at', 'updated_at')
+    list_filter = ('is_locked', 'is_deleted')
     search_fields = ('project__name',)
     raw_id_fields = ('project',)
 

@@ -5,6 +5,7 @@
 import json
 import time
 from typing import List, Dict, Optional, Generator, Any, Union
+from uuid import uuid4
 from django.http import StreamingHttpResponse
 from django.conf import settings
 from langchain_core.prompts import ChatPromptTemplate
@@ -12,57 +13,10 @@ from langchain_openai import ChatOpenAI
 from langchain_core.messages import BaseMessage
 from django.conf import settings
 from loguru import logger
-from apps.user.models import TokenUsageLog
-from apps.user.models import LLMConfig as UserLLMBaseConfig
-from apps.user.models import UserLLMConfig
+# 注意：apps.user.models 的导入放在函数内部（延迟导入），避免
+# apps.user.models -> agent.llm_scenes -> agent/__init__ -> agent.llm -> apps.user.models 的循环导入
 from .llm_scenes import get_scene_config
-
-
-class ChunkEvent:
-    """流式 chunk 包装，chunk_handler 用它传递自定义事件"""
-    __slots__ = ('content', 'event_data')
-
-    def __init__(self, content='', event_data=None):
-        self.content = content
-        self.event_data = event_data
-
-
-def make_thinking_handler():
-    """创建 thinking 提取器，从 LLM 流中提取 <think> 标签内容并实时推送"""
-    state = {'in_think': False, 'think_content': ''}
-
-    def handler(stream):
-        for chunk in stream:
-            content = chunk.content if hasattr(chunk, 'content') else str(chunk)
-            if not content:
-                yield chunk
-                continue
-
-            if state['in_think']:
-                end_tag = '</think>'
-                end_idx = content.find(end_tag)
-                if end_idx != -1:
-                    state['think_content'] += content[:end_idx]
-                    remaining = content[end_idx + len(end_tag):]
-                    state['in_think'] = False
-                    yield ChunkEvent(event_data={'type': 'thinking_chunk', 'data': state['think_content']})
-                    state['think_content'] = ''
-                    if remaining:
-                        yield ChunkEvent(content=remaining, event_data={'type': 'chunk', 'data': remaining})
-                else:
-                    state['think_content'] += content
-            else:
-                if '<think>' in content:
-                    think_start = content.find('<think>')
-                    before = content[:think_start]
-                    after = content[think_start + len('<think>'):]
-                    if before:
-                        yield ChunkEvent(content=before, event_data={'type': 'chunk', 'data': before})
-                    state['in_think'] = True
-                    state['think_content'] = after
-                else:
-                    yield chunk
-    return handler
+from .trace import get_trace_id
 
 
 class LLMConfig:
@@ -148,34 +102,37 @@ class LLM:
         """
         return self.client
     
+    # [弃用] 以下工厂方法后续版本将删除，请迁移到 `agent/llm_client.py::get_llm_client`
     @classmethod
-    def creative(cls) -> 'LLM':
-        """创建创意生成配置的 LLM 实例（高温、大token）"""
+    def remove_creative(cls) -> 'LLM':
+        """[弃用] 创建创意生成配置的 LLM 实例（高温、大token）"""
         return cls(cls.CONFIG_CREATIVE)
     
     @classmethod
-    def balanced(cls) -> 'LLM':
-        """创建平衡配置的 LLM 实例（中等温度）"""
+    def remove_balanced(cls) -> 'LLM':
+        """[弃用] 创建平衡配置的 LLM 实例（中等温度）"""
         return cls(cls.CONFIG_BALANCED)
     
     @classmethod
-    def reasoning(cls) -> 'LLM':
-        """创建推理配置的 LLM 实例（低温、精准）"""
+    def remove_reasoning(cls) -> 'LLM':
+        """[弃用] 创建推理配置的 LLM 实例（低温、精准）"""
         return cls(cls.CONFIG_REASONING)
     
     @classmethod
-    def stream(cls) -> 'LLM':
-        """创建流式输出配置的 LLM 实例"""
+    def remove_stream(cls) -> 'LLM':
+        """[弃用] 创建流式输出配置的 LLM 实例"""
         return cls(cls.CONFIG_STREAM)
     
     @classmethod
-    def detailed(cls) -> 'LLM':
-        """创建详细输出配置的 LLM 实例（大token）"""
+    def remove_detailed(cls) -> 'LLM':
+        """[弃用] 创建详细输出配置的 LLM 实例（大token）"""
         return cls(cls.CONFIG_DETAILED)
     
     @classmethod
-    def with_params(cls, **kwargs) -> 'LLM':
+    def remove_with_params(cls, **kwargs) -> 'LLM':
         """
+        [弃用] 后续版本将删除，请迁移到 `agent/llm_client.py::get_llm_client`
+
         使用指定参数创建 LLM 实例
         
         使用示例：
@@ -271,7 +228,7 @@ class LLM:
             logger.error(f"流式调用异常: {e}")
             raise
 
-    def invoke_with_retry(
+    def remove_invoke_with_retry(
         self,
         messages: List[BaseMessage],
         config: LLMConfig = None,
@@ -280,6 +237,8 @@ class LLM:
         retry_interval: int = None
     ) -> Union[Any, Generator[str, None, None]]:
         """
+        [弃用] 后续版本将删除，请迁移到 `agent/llm_client.py::LLMClient`
+
         带重试的 LLM 调用
 
         Args:
@@ -294,7 +253,8 @@ class LLM:
             流式: 返回生成器，逐块产出字符串
         """
         max_retries = max_retries or getattr(settings, 'LLM_RETRY', 3)
-        retry_interval = retry_interval or getattr(settings, 'LLM_RETRY_INTERVAL', 2)
+        base_interval = retry_interval or getattr(settings, 'LLM_RETRY_INTERVAL', 2)
+        current_interval = base_interval
 
         last_error = None
         for attempt in range(max_retries):
@@ -306,12 +266,12 @@ class LLM:
                 error_msg = str(e)
                 logger.error(f"LLM调用失败: {error_msg}, 重试 {attempt + 1}/{max_retries}")
 
-                # 超时错误增加等待时间
+                # 超时错误增加等待时间（基于初始间隔计算，避免跨次累积翻倍）
                 if "timeout" in error_msg.lower() or "timed out" in error_msg.lower():
-                    retry_interval *= 2
+                    current_interval = base_interval * (2 ** (attempt + 1))
 
                 if attempt < max_retries - 1:
-                    time.sleep(retry_interval)
+                    time.sleep(current_interval)
 
         raise Exception(f"LLM调用失败，已重试 {max_retries} 次: {last_error}")
 
@@ -342,7 +302,9 @@ def get_llm(user=None, scene=None, **kwargs) -> ChatOpenAI:
     Raises:
         ValueError: 未配置任何 LLM 服务商
     """
-    
+    from apps.user.models import LLMConfig as UserLLMBaseConfig
+    from apps.user.models import UserLLMConfig
+
     
     # 1. 从空配置开始，所有值由后续层提供
     config = {}
@@ -423,8 +385,8 @@ def get_llm(user=None, scene=None, **kwargs) -> ChatOpenAI:
     return llm_instance
 
 
-def create_llm(config: LLMConfig = None) -> LLM:
-    """创建新的 LLM 实例"""
+def remove_create_llm(config: LLMConfig = None) -> LLM:
+    """[弃用] 后续版本将删除，请迁移到 `agent/llm_client.py::get_llm_client`"""
     return LLM(config)
 
 
@@ -460,6 +422,9 @@ def log_token_usage(task_type: str, result=None, input_tokens: int = 0, output_t
        → 直接使用传入的 token 数，cache 字段为 null（前端标记为"预估"）
     """
     # logger.info(f"log_token_usage called: task_type={task_type}, has_result={result is not None}, input_tokens={input_tokens}, output_tokens={output_tokens}, user={user}, project={project}")
+
+    from apps.llm.models import TokenUsageLog
+    from apps.user.models import LLMConfig as UserLLMBaseConfig
 
     # 优先从 usage_result 提取（流式场景中 usage_metadata 可能在倒数第二个 chunk）
     usage_source = None
@@ -512,6 +477,9 @@ def log_token_usage(task_type: str, result=None, input_tokens: int = 0, output_t
             cost = round(cost, 4)
 
     try:
+        # request_id：本路径是单次写入（无重试循环上下文），自行生成一个即可。
+        # 若留空串，聚合层的请求级分母（COUNT(DISTINCT NULLIF(request_id, ''))）会把
+        # 所有空值记录坍缩成 1 个伪请求，导致失败率严重失真（见方案 2.5）
         TokenUsageLog.objects.create(
             user=user,
             project=project,
@@ -524,6 +492,10 @@ def log_token_usage(task_type: str, result=None, input_tokens: int = 0, output_t
             input_cache_hit_tokens=input_cache_hit_tokens,
             input_cache_miss_tokens=input_cache_miss_tokens,
             cost=cost,
+            request_id=uuid4().hex,
+            # 请求级 trace_id：本路径直接建记录、不经过 `log_usage_record`，
+            # 故显式取当前上下文（HTTP 请求由中间件设置，Celery 由任务层设置）
+            trace_id=(get_trace_id() or '')[:36],
         )
         # logger.info(f"log_token_usage: saved successfully, task_type={task_type}, input={input_tokens}, output={output_tokens}, cache_hit={input_cache_hit_tokens}, cache_miss={input_cache_miss_tokens}")
     except Exception as e:
@@ -654,8 +626,10 @@ def call_llm_with_retry(chain_or_messages, input_vars=None, stream=False, timeou
     raise Exception(f"LLM调用失败，已重试 {max_retries} 次")
 
 
-def stream_llm_response(system_prompt, user_prompt, prompt_vars, user, scene, timeout=None, error_msg='操作失败，请重试', post_process=None, project=None, task_type=None, enable_cache=False, chunk_handler=None):
-    """通用 LLM 流式调用，返回 StreamingHttpResponse
+def remove_stream_llm_response(system_prompt, user_prompt, prompt_vars, user, scene, timeout=None, error_msg='操作失败，请重试', post_process=None, project=None, task_type=None, enable_cache=False, chunk_handler=None):
+    """[弃用] 后续版本将删除，请迁移到 `agent/llm_sse.py::llm_sse_response`
+
+    通用 LLM 流式调用，返回 StreamingHttpResponse
 
     使用 LCEL (LangChain Expression Language) 构建 chain，system/user 分开定义提示词，
     固定不变的上下文（世界观、人物等）放 system prompt 优先命中缓存，变化部分放 user prompt。
@@ -765,12 +739,14 @@ def stream_llm_response(system_prompt, user_prompt, prompt_vars, user, scene, ti
     return response
 
 
-def collect_llm_response(system_prompt, user_prompt, prompt_vars, user, scene, timeout=None,
+def remove_collect_llm_response(system_prompt, user_prompt, prompt_vars, user, scene, timeout=None,
                   error_msg='操作失败，请重试', post_process=None, project=None, task_type=None):
-    """通用 LLM 收集调用，内部流式读取 LLM，一次性返回完整结果
+    """[弃用] 后续版本将删除，请迁移到 `agent/llm_client.py::LLMClient.invoke`
+
+    通用 LLM 收集调用，内部流式读取 LLM，一次性返回完整结果
     
     Args:
-        与 stream_llm_response 相同，但不支持 enable_cache
+        与 remove_stream_llm_response 相同，但不支持 enable_cache
         
     Returns:
         dict: {'content': str, 'error': str|None}

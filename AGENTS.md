@@ -44,6 +44,47 @@ Novel Agent 是一个 Django 5.2 Web 应用，帮助作者通过聊天式 AI 交
 - **`prompts.py`**: **每个应用独立维护**提示模板，位于各自的 APP 目录下（如 `apps/outline/prompts.py`、`apps/worldview/prompts.py`）
 - **注意**: 鼓励使用 `services.py` 封装业务逻辑，新接口应直接使用 `services.py`；已有视图中的逻辑可在接口重构时顺带迁移到 `services.py`
 
+### SSE 流式响应规范
+
+所有聊天式 AI 交互（世界观、大纲等）使用 `llm_sse_response` + `stream_structured` 实现三轮容错流式响应。
+
+**后端规范**：
+- `stream_structured` 统一处理流式收集、截断检测、JSON 修复和重生成
+- **不使用 `emit_raw=False`**：所有 chunk 始终推送给前端，让用户有「正在工作」的感知
+- `post_process` 负责业务处理（如应用补丁），`post_chunks` 负责生成文档分片
+- 截断时跳过 repair 直接 regen；纯语法错误时使用内建通用 repair prompt
+
+**前端规范**：
+- `chunk` 事件：累积到聊天消息的 `thinking` 字段，显示在对话区思考区域（`thinking-box-body--streaming`）
+- `complete` 事件：使用后端返回的 `evt.content`（已处理的最终内容）更新左侧文档预览区
+- 不要在 `chunk` 事件中直接更新文档预览区（原始 JSON 无意义）
+
+**事件流**：
+```
+chunk (JSON 原始流) → chunk → ... → complete (处理后的最终内容)
+```
+如遇 retry，会插入 status 事件 + 新一轮 chunk 流，前端继续追加到 thinking 区域。
+
+### 提示词注册表（`apps/prompt/`）
+
+**提示词的运行时唯一真源是各 app 的 `prompts.py` 常量**。业务代码**直接 `import`** 使用，**不查数据库、不经 loader**。`prompt` 只承担两件事：**代码常量盘点与展示** + **优化结果存档**。
+
+- **取词方式（业务代码）**：直接从各 app `prompts.py` import 常量，保持该处原有拼装方式（LangChain `ChatPromptTemplate` 或 `str.format`）。**禁止**为了「方便改提示词」而引入间接取词层。
+- **`get_prompt(key)` / `build_prompt(key, vars)` 仅供内部使用**，勿在业务代码中调用：
+  - `get_prompt(key)` → 返回 `PromptResolution`（`source` 恒为 `'code'`、`revision_id` 恒为 `None`），供优化流水线取基线；
+  - `build_prompt(key, vars)` → 「取词 + 渲染」，供管理页试渲染预览。
+- **采纳优化结果的流程（人工）**：优化页跑完 →「存档」某轮结果 → 到「提示词管理」复制 System / User 两段 → 粘贴进对应 app 的 `prompts.py` → `docker compose restart django celery-worker`。
+- **登记约定**：新增提示词必须**在 `apps/prompt/registry.py` 的 `_ALL_PROMPTS` 登记**，并声明：
+  - `key`：`<app>.<场景>` 格式，如 `note.polish`；
+  - `system_prompt` / `user_prompt_template`：**直接引用**该 app `prompts.py` 的现有常量（不复制文本，避免双真源）；
+  - `variables`：模板中所有占位符的声明（`PromptVariable`），占位符只认 `\{[a-z][a-z0-9_]*\}`（小写标识符），校验按 **system + user 并集**执行；
+  - `editable=False`：题材子模板 / 评分类 / 校验类 / 变体生成类提示词标为不可编辑（防止把评分标准改成「一律给满分」操纵优化流程）。**当前**没有任何「改提示词」的写接口，故该标记是**描述性元数据**，**真正的闸门是 `apps/prompt/scenes.py` 的 `SCENE_SPECS` 白名单**；**后续扩到「全量提示词可优化」时，`editable=False` 必须成为强制过滤条件**（排除评分类 / 校验类，避免「自己优化自己的评分标准」的自指漏洞）。
+- **依赖红线**：`registry.py` 单向依赖 `apps/*/prompts.py`；**`apps/*/prompts*.py` 禁止反向 `import` `prompt`**（会成环）。构建期由测试与 `check_prompts` 双重把关。
+- **两套 key 不要混用**：优化**场景 key** 用下划线（`chapter_content_generate`，见 `apps/prompt/scenes.py` 的 `SCENE_SPECS`）；**提示词 key** 用点号（`chapter.content_generate`，见注册表）。两者由 `SceneSpec.prompt_key` 映射，`PromptRevision.key` 存的是**提示词 key**。
+- **`PromptRevision`（`apps/prompt`）是优化结果存档表**：无「激活 / 生效」概念（`is_active` / `applied_at` 字段已移除），不参与运行时取词，仅提供列表 / 详情 / 试渲染 / 软删除接口。
+- **巡检命令**：`docker compose exec django python manage.py check_prompts` —— 校验注册表自洽（key 格式 / `llm_scene` 合法 / 占位符 ⊆ `variables`）与 DB 一致性（`PromptRevision.key` 均在注册表内），非空则非零码退出，可用于 CI / 部署前巡检。
+- **`PromptTemplate`（`apps/prompt`）已冻结为只读历史表**：写入方已全部迁移到 `PromptRevision`，不再新增记录，仅保留以兼容历史数据查询。
+
 ### 认证
 
 自定义 JWT 中间件 (`novel_agent/middleware.py`) 处理 API 请求（缺少令牌时返回 401）和页面请求（重定向到 `/login/`）。API 视图使用 DRF 的 `JWTAuthentication` + `IsAuthenticated`。
@@ -86,6 +127,8 @@ docker compose exec django coverage html
 docker compose exec django python manage.py rebuild_graph       # 重建知识图谱
 docker compose exec django python manage.py rebuild_knowledge   # 重建知识库向量索引
 docker compose exec django python manage.py rebuild_trajectories  # 重建角色轨迹
+docker compose exec django python manage.py reattach_characters --project_id=1 --version=3  # 重新归属存量角色到指定卷版本（附 --dry-run / --character_id）
+docker compose exec django python manage.py check_prompts          # 巡检提示词注册表（校验不通过则非零码退出）
 ```
 
 ### Docker Compose 操作
@@ -131,7 +174,7 @@ docker compose down -v
 |-----|------|
 | `project` | 核心 ProjectList 模型、BaseAPIView 根基类、项目 CRUD API |
 | `outline` | Outline、OutlineChatHistory — 聊天驱动的大纲构建，支持 SSE 流式传输 |
-| `volume` | VolumeVersion、VolumeList — 从大纲生成卷结构 |
+| `volume` | VolumeVersion（卷版本，绑定大纲版本的**唯一版本锚点**）、Volume（卷编排，`volume_version` 外键），从大纲生成卷结构 |
 | `chapter` | ChapterList — 章节摘要、内容生成、流式传输、校验、评分、拆分 |
 | `worldview` | WorldView、WorldViewChatHistory — 结构化世界观设定，支持版本管理、聊天式 AI 构建 |
 | `characters` | Character、CharacterTrajectory 模型，角色 CRUD/生成/润色/校验/轨迹 API，序列化器、常量、管理命令 |
@@ -140,6 +183,7 @@ docker compose down -v
 | `user` | 用户 LLM 配置（LLMConfig、UserLLMConfig）、TokenUsageLog、JWT 认证视图 |
 | `knowledge` | KnowledgeVector（pgvector 向量存储）、embedder、indexer、retriever、reranker，语义检索全链路 |
 | `graph` | GraphNode、GraphEdge 模型，GraphService 同步逻辑、序列化器、signals、tasks、management command rebuild_graph |
+| `prompt` | 提示词工作台：注册表元数据、版本存档、优化循环、Celery 任务 |
 
 ### URL 和路由模式
 
@@ -148,7 +192,12 @@ docker compose down -v
 ### 数据模型约定
 
 - **软删除**: 大多数模型使用 `is_deleted` 布尔字段而非硬删除
-- **版本控制**: Outline（`version` 字段）和 Volume（`VolumeVersion` + `version_number` 字段）支持多版本管理，带有 `is_finalized`、`is_current`、`is_deleted` 标志。`version=0` 或 `version_number=0` 表示"构建中/草稿"版本
+- **版本控制**: Outline（`version` 字段）和 VolumeVersion（`version` 字段，卷版本）支持多版本管理。Outline 带有 `is_finalized`、`is_deleted` 标志，Volume 以 `is_locked` 表示锁定（定稿）；`version=0` 表示"构建中/草稿"版本
+- **下游数据统一挂卷版本**: `VolumeVersion` 是下游数据的**唯一版本锚点**，结构为
+  `WorldView → Outline → VolumeVersion → { Volume → ChapterList, Character, TimelineEvent, CharacterTrajectory, GraphNode, GraphEdge }`。
+  角色 / 时间线 / 轨迹 / 图谱均带 `volume_version` 外键，跨版本互不污染；未绑定（NULL）代表历史存量数据。
+  下游接口的版本入参统一为 `volume_version_id`（卷版本主键），兼容口径 `volume_version`（版本号）。
+  新建卷版本不自动复制下游数据，由用户显式触发「继承」（懒复制）
 - **聊天历史**: `OutlineChatHistory`、`WorldviewChatHistory`、`TimelineChatHistory` 存储与父模型关联的角色+内容对
 
 ### 视图继承架构
@@ -174,6 +223,25 @@ project/base.py:BaseAPIView (根基类)
 - `PG_DB_*` — PostgreSQL 数据库连接
 - `REDIS_DB_*` — Redis 缓存连接
 - `CELERY_BROKER_URL` — Celery 消息代理（默认复用 Redis DB 1）
+- `TEST_ACCOUNT_*` — 本地测试账号（见下方「测试账号」）
+
+### 测试账号
+
+本地开发、前端浏览器验证（`localhost:5173`）与接口联调统一使用固定测试账号，避免每次注册新账号：
+
+| 项 | 值 |
+|-----|-----|
+| 用户名 | `browser_verify`（见 `.env` 的 `TEST_ACCOUNT_USERNAME`） |
+| 密码 | 见 `.env` 的 `TEST_ACCOUNT_PASSWORD` |
+| 用途 | 浏览器功能验证、接口联调（非超级用户） |
+
+> `.env` 已在 `.gitignore` 中，**禁止**将密码写入本文件或提交到仓库；`.env.example` 仅保留变量名与空值模板。
+
+---
+
+## 输出规范
+
+**分段返回**：回复内容较多时，按方法/函数为单位分段返回。单个方法/函数代码量过大时，进一步按代码片段拆分。避免单次输出过多导致意外中断。
 
 ---
 
@@ -294,6 +362,7 @@ frontend/src/
 │   ├── useVersions.js   # 版本管理
 │   ├── useAiAction.js   # AI 按钮 loading/防重入
 │   ├── useDiffBaseline.js # content/baseline 双状态（未保存变更高亮）
+│   ├── useStreamPreview.js # 生成中原始流预览（截尾 + 取最新 N 行）
 │   └── useTokenUsage.js # Token 用量查询
 ├── layouts/        # 布局组件（AuthLayout / MainLayout / ProjectLayout）
 ├── router/         # Vue Router 路由配置
@@ -506,6 +575,20 @@ frontend/src/
 
 **baseline 同步规则**：仅在 `loadSnapshot` / `commit` 时同步；AI 流式返回和用户手动编辑**不同步**，因此 diff 会持续显示，直到保存。
 
+#### 原始流预览 Composable (`composables/useStreamPreview.js`)
+
+AI 流式生成时，在 loading 遮罩内实时打印 LLM 原始流（只显示最新 3 行），让用户感知「正在工作」。配合公共组件 `StreamPreview` 使用。
+
+| 方法/属性 | 说明 |
+|-----------|------|
+| `previewTail` | computed，原始流最后 `lines`（默认 3）行非空文本，空则不显示 |
+| `append(text)` | 追加 SSE `chunk` 内容，缓冲只保留尾部 `maxChars`（默认 4000）字符 |
+| `reset()` | 清空缓冲（生成开始 / 结束时调用） |
+
+用法：`const { previewTail, append, reset } = useStreamPreview()`，模板 `<StreamPreview :text="previewTail" />`。
+
+**已接入**：章节页「AI 生成概述」、大纲页「冲突检查」、卷页「AI 生成卷 / AI 生成卷大纲」。
+
 #### 加密工具 (`utils/crypto.js`)
 
 | 方法 | 说明 |
@@ -530,6 +613,7 @@ frontend/src/
 | `EmptyState` | `frontend/src/components/common/EmptyState.vue` | 空状态占位 |
 | `PageHeader` | `frontend/src/components/common/PageHeader.vue` | 页面头部 |
 | `VersionSidebar` | `frontend/src/components/common/VersionSidebar.vue` | 版本侧边栏 |
+| `StreamPreview` | `frontend/src/components/common/StreamPreview.vue` | 生成遮罩内的原始流预览（`fullscreen` 走 Teleport 全屏变体） |
 | `MarkdownRenderer` | `frontend/src/components/common/MarkdownRenderer.vue` | Markdown 渲染 |
 | `ModalHost` | `frontend/src/components/common/ModalHost.vue` | 命令式弹窗宿主（配合 `utils/modal.js`） |
 | `ChatInput` | `frontend/src/components/chat/ChatInput.vue` | 聊天输入框 |
@@ -593,4 +677,5 @@ frontend/src/
 - 检查敏感配置是否存在硬编码，应使用环境变量
 - 确认请求参数校验逻辑是否完善
 - 检查流式响应是否配置了超时机制
+- **聊天式 AI 接口**：chunk 写入 `thinking`（对话区），complete 用 `evt.content` 更新文档区；不使用 `emit_raw=False`
 - 检查修改的接口是否有对应的测试用例，覆盖率是否达标（单接口 ≥ 80%，文件 ≥ 90%）

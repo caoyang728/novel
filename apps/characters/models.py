@@ -5,6 +5,9 @@ class Character(models.Model):
     """人物角色 —— 混合存储：结构化字段 + Markdown 内容"""
 
     project = models.ForeignKey('project.ProjectList', on_delete=models.CASCADE, related_name='characters', verbose_name='所属项目')
+    #: 下游数据统一挂「卷版本」——角色 = 「林风在这个版本的故事里的设定」，
+    #: 而非「林风这个人的档案」。NULL 表示未绑定（历史存量 / 项目尚无卷版本）。
+    volume_version = models.ForeignKey('volume.VolumeVersion', on_delete=models.CASCADE, null=True, blank=True, related_name='characters', verbose_name='所属卷版本')
 
     # ---- 结构化字段（查询/筛选/图谱必需）----
     name = models.CharField(max_length=100, verbose_name='姓名/名称')
@@ -44,7 +47,17 @@ class Character(models.Model):
         verbose_name_plural = '人物'
         ordering = ['role_type', 'name']
         constraints = [
-            models.UniqueConstraint(fields=['project', 'name'], name='unique_character_name_per_project')
+            # PostgreSQL 中 NULL 互不相等，必须拆两条：绑定卷版本与未绑定各自校验重名
+            models.UniqueConstraint(
+                fields=['volume_version', 'name'],
+                condition=models.Q(volume_version__isnull=False),
+                name='uq_character_version_name',
+            ),
+            models.UniqueConstraint(
+                fields=['project', 'name'],
+                condition=models.Q(volume_version__isnull=True),
+                name='uq_character_project_name_unbound',
+            ),
         ]
 
     def __str__(self):
@@ -69,10 +82,9 @@ class CharacterTrajectory(models.Model):
         'project.ProjectList', on_delete=models.CASCADE,
         related_name='character_trajectories', verbose_name='项目'
     )
-    source = models.CharField(
-        max_length=20, choices=SOURCE_CHOICES,
-        default='manual', verbose_name='记录来源'
-    )
+    #: 轨迹由章节派生，`chapter_ids` 必须与轨迹的卷版本同源
+    volume_version = models.ForeignKey('volume.VolumeVersion', on_delete=models.CASCADE, null=True, blank=True, related_name='character_trajectories', verbose_name='所属卷版本')
+    source = models.CharField(max_length=20, choices=SOURCE_CHOICES, default='manual', verbose_name='记录来源')
 
     # ---- 核心字段（可查询/筛选）----
     title = models.CharField(max_length=200, default='', verbose_name='轨迹标题')

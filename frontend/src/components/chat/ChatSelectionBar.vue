@@ -1,12 +1,21 @@
 <template>
-  <div v-if="visible" class="selection-bar glass-surface">
+  <div
+    v-if="visible"
+    class="selection-bar glass-surface"
+  >
     <span class="selection-count">已选择 {{ count }} 条消息</span>
     <div class="selection-actions">
-      <AppButton size="small" @click="$emit('copy')">
+      <AppButton
+        size="small"
+        @click="$emit('copy')"
+      >
         <el-icon><CopyDocument /></el-icon>
         复制
       </AppButton>
-      <AppButton size="small" @click="$emit('exit')">
+      <AppButton
+        size="small"
+        @click="$emit('exit')"
+      >
         退出选择
       </AppButton>
     </div>

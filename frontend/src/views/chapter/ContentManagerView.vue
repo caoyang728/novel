@@ -29,11 +29,20 @@
           :value="vol.id"
         />
       </el-select>
-      <AppButton v-if="!reviewing" variant="accent" :disabled="!currentVolumeId" @click="startReview">
+      <AppButton
+        v-if="!reviewing"
+        variant="accent"
+        :disabled="!currentVolumeId"
+        @click="startReview"
+      >
         <el-icon><Reading /></el-icon>
         <span>开始审阅</span>
       </AppButton>
-      <AppButton v-else variant="danger" @click="stopReview">
+      <AppButton
+        v-else
+        variant="danger"
+        @click="stopReview"
+      >
         <el-icon><VideoPause /></el-icon>
         <span>停止审阅</span>
       </AppButton>
@@ -41,10 +50,18 @@
 
     <div class="review-content">
       <!-- 审阅进度 -->
-      <div v-if="reviewing" class="progress-panel glass-surface" v-loading="true" element-loading-text="AI 正在以读者视角阅读章节...">
+      <div
+        v-if="reviewing"
+        v-loading="true"
+        class="progress-panel glass-surface"
+        element-loading-text="AI 正在以读者视角阅读章节..."
+      >
         <div class="progress-info">
           <span class="progress-batch">{{ progress.message || '准备中...' }}</span>
-          <span class="progress-range" v-if="progress.chapters">{{ progress.chapters }}</span>
+          <span
+            v-if="progress.chapters"
+            class="progress-range"
+          >{{ progress.chapters }}</span>
         </div>
         <el-progress
           :percentage="progressPercentage"
@@ -54,7 +71,9 @@
           striped-flow
           status="success"
         />
-        <p class="progress-tip">每批约 10 章（相邻批次重叠 3 章以保证衔接判断准确），请耐心等待</p>
+        <p class="progress-tip">
+          每批约 10 章（相邻批次重叠 3 章以保证衔接判断准确），请耐心等待
+        </p>
       </div>
 
       <!-- 空状态 -->
@@ -65,14 +84,26 @@
       />
 
       <!-- 批次结果列表 -->
-      <div v-if="reviews.length > 0" class="review-list">
-        <div v-for="r in reviews" :key="r.batch" class="review-card glass-panel">
+      <div
+        v-if="reviews.length > 0"
+        class="review-list"
+      >
+        <div
+          v-for="r in reviews"
+          :key="r.batch"
+          class="review-card glass-panel"
+        >
           <!-- 失败批次 -->
           <template v-if="r.error">
             <div class="batch-header">
               <div class="batch-id">
                 <span class="batch-title">第 {{ r.batch }} 批</span>
-                <el-tag type="danger" effect="dark">审阅失败</el-tag>
+                <el-tag
+                  type="danger"
+                  effect="dark"
+                >
+                  审阅失败
+                </el-tag>
               </div>
             </div>
             <p class="batch-error">
@@ -86,17 +117,29 @@
             <div class="batch-header">
               <div class="batch-id">
                 <span class="batch-title">第 {{ r.batch }} 批审阅</span>
-                <el-tag type="primary" effect="dark" v-if="r.chapter_range">
+                <el-tag
+                  v-if="r.chapter_range"
+                  type="primary"
+                  effect="dark"
+                >
                   第 {{ r.chapter_range[0] }} - {{ r.chapter_range[1] }} 章
                 </el-tag>
               </div>
-              <div class="batch-score" :class="scoreClass(r.batch_overall_score)">
+              <div
+                class="batch-score"
+                :class="scoreClass(r.batch_overall_score)"
+              >
                 <span class="score-num">{{ formatScore(r.batch_overall_score) }}</span>
                 <span class="score-label">批次综合评分</span>
               </div>
             </div>
 
-            <p v-if="r.batch_overall_comment" class="batch-comment">{{ r.batch_overall_comment }}</p>
+            <p
+              v-if="r.batch_overall_comment"
+              class="batch-comment"
+            >
+              {{ r.batch_overall_comment }}
+            </p>
 
             <!-- 逐章审阅 -->
             <div class="chapter-reviews">
@@ -107,38 +150,71 @@
               >
                 <div class="ch-header">
                   <span class="ch-title">第 {{ ch.chapter_number }} 章</span>
-                  <span class="ch-score" :class="scoreClass(ch.score)">
+                  <span
+                    class="ch-score"
+                    :class="scoreClass(ch.score)"
+                  >
                     <i class="score-star">★</i>{{ formatScore(ch.score) }}
                   </span>
                 </div>
 
                 <!-- 亮点 -->
-                <div v-if="ch.strengths && ch.strengths.length" class="review-section">
+                <div
+                  v-if="ch.strengths && ch.strengths.length"
+                  class="review-section"
+                >
                   <div class="section-label label-success">
                     <el-icon><CircleCheck /></el-icon>
                     <span>亮点（{{ ch.strengths.length }}）</span>
                   </div>
                   <ul class="strength-list">
-                    <li v-for="(s, i) in ch.strengths" :key="i" class="strength-item">{{ s }}</li>
+                    <li
+                      v-for="(s, i) in ch.strengths"
+                      :key="i"
+                      class="strength-item"
+                    >
+                      {{ s }}
+                    </li>
                   </ul>
                 </div>
 
                 <!-- 问题 -->
-                <div v-if="ch.issues && ch.issues.length" class="review-section">
+                <div
+                  v-if="ch.issues && ch.issues.length"
+                  class="review-section"
+                >
                   <div class="section-label label-warning">
                     <el-icon><Warning /></el-icon>
                     <span>待改进（{{ ch.issues.length }}）</span>
                   </div>
                   <div class="issue-list">
-                    <div v-for="(iss, i) in ch.issues" :key="i" class="issue-card">
+                    <div
+                      v-for="(iss, i) in ch.issues"
+                      :key="i"
+                      class="issue-card"
+                    >
                       <div class="issue-tags">
-                        <el-tag size="small" effect="plain">{{ issueTypeLabel(iss.type) }}</el-tag>
-                        <el-tag size="small" :type="severityType(iss.severity)" effect="light">
+                        <el-tag
+                          size="small"
+                          effect="plain"
+                        >
+                          {{ issueTypeLabel(iss.type) }}
+                        </el-tag>
+                        <el-tag
+                          size="small"
+                          :type="severityType(iss.severity)"
+                          effect="light"
+                        >
                           {{ severityLabel(iss.severity) }}
                         </el-tag>
                       </div>
-                      <p class="issue-desc">{{ iss.description }}</p>
-                      <p v-if="iss.suggestion" class="issue-sugg">
+                      <p class="issue-desc">
+                        {{ iss.description }}
+                      </p>
+                      <p
+                        v-if="iss.suggestion"
+                        class="issue-sugg"
+                      >
                         <span class="sugg-label">修改建议：</span>{{ iss.suggestion }}
                       </p>
                     </div>
@@ -156,13 +232,20 @@
             </div>
 
             <!-- 跨章节问题 -->
-            <div v-if="r.cross_chapter_issues && r.cross_chapter_issues.length" class="cross-section">
+            <div
+              v-if="r.cross_chapter_issues && r.cross_chapter_issues.length"
+              class="cross-section"
+            >
               <div class="section-label label-danger">
                 <el-icon><Connection /></el-icon>
                 <span>跨章节问题（{{ r.cross_chapter_issues.length }}）</span>
               </div>
               <div class="issue-list">
-                <div v-for="(ci, i) in r.cross_chapter_issues" :key="i" class="issue-card issue-cross">
+                <div
+                  v-for="(ci, i) in r.cross_chapter_issues"
+                  :key="i"
+                  class="issue-card issue-cross"
+                >
                   <div class="issue-tags">
                     <el-tag
                       v-for="(cn, j) in ci.chapters || []"
@@ -173,10 +256,21 @@
                     >
                       第 {{ cn }} 章
                     </el-tag>
-                    <el-tag size="small" type="danger" effect="light">{{ crossTypeLabel(ci.type) }}</el-tag>
+                    <el-tag
+                      size="small"
+                      type="danger"
+                      effect="light"
+                    >
+                      {{ crossTypeLabel(ci.type) }}
+                    </el-tag>
                   </div>
-                  <p class="issue-desc">{{ ci.description }}</p>
-                  <p v-if="ci.suggestion" class="issue-sugg">
+                  <p class="issue-desc">
+                    {{ ci.description }}
+                  </p>
+                  <p
+                    v-if="ci.suggestion"
+                    class="issue-sugg"
+                  >
                     <span class="sugg-label">修改建议：</span>{{ ci.suggestion }}
                   </p>
                 </div>
@@ -187,13 +281,24 @@
       </div>
 
       <!-- 完成汇总 -->
-      <div v-if="finished && reviews.length > 0" class="finish-bar glass-surface">
-        <el-icon class="finish-icon"><CircleCheckFilled /></el-icon>
+      <div
+        v-if="finished && reviews.length > 0"
+        class="finish-bar glass-surface"
+      >
+        <el-icon class="finish-icon">
+          <CircleCheckFilled />
+        </el-icon>
         <span>
           审阅完成：共 {{ reviews.length }} 个批次
           <template v-if="failBatches > 0">，<em class="fail-count">{{ failBatches }} 批失败</em></template>
         </span>
-        <el-button text type="primary" @click="scrollToTop">回到顶部</el-button>
+        <el-button
+          text
+          type="primary"
+          @click="scrollToTop"
+        >
+          回到顶部
+        </el-button>
       </div>
     </div>
   </div>
@@ -205,7 +310,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import { volumeApi } from '@/api/volume'
 import { chapterUrls } from '@/api/chapter'
-import { createSseController } from '@/api/sse'
+import { createSseController, streamRequestRaw } from '@/api/sse'
 
 const sseController = createSseController()
 import { useProjectId } from '@/composables/useProjectId'
@@ -349,7 +454,7 @@ async function startReview() {
         body: { volume_id: Number(currentVolumeId.value) },
         signal: abortController.signal,
         onEvent: (evt) => {
-          if (evt.type === 'progress') {
+          if (evt.type === 'status') {
             progress.current = evt.current || 0
             progress.total = evt.total || 0
             progress.chapters = evt.chapters || ''
@@ -514,7 +619,7 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 6px 22px;
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--overlay-weak);
   border: 1px solid var(--glass-border);
   min-width: 96px;
 }
@@ -670,7 +775,7 @@ onBeforeUnmount(() => {
 
 .issue-card {
   padding: 12px 14px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--overlay-subtle);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-sm);
   display: flex;

@@ -7,136 +7,289 @@
   >
     <div class="modal-body-wrapper">
       <!-- 检测阶段 -->
-      <div v-if="phase === 'candidates'" class="candidate-phase">
+      <div
+        v-if="phase === 'candidates'"
+        class="candidate-phase"
+      >
         <!-- 流式分析阶段 -->
-        <div v-if="streaming" class="streaming-phase">
+        <div
+          v-if="streaming"
+          class="streaming-phase"
+        >
           <div class="streaming-header">
             <div class="streaming-spinner" />
-            <span class="streaming-label">AI 正在分析大纲，提取角色信息...</span>
+            <span class="streaming-label">{{ streamingLabel }}</span>
           </div>
-          <div class="streaming-terminal" ref="terminalRef">
+          <div
+            ref="terminalRef"
+            class="streaming-terminal"
+          >
             <span class="streaming-text">{{ streamingText }}</span>
             <span class="streaming-cursor" />
           </div>
         </div>
         <!-- 候选列表阶段 -->
-        <div v-else v-loading="loading" :element-loading-text="loadingText">
-        <div class="candidate-summary">
-          <span class="summary-item">共识别 <b>{{ candidates.length }}</b> 个角色</span>
-          <span v-if="newCount > 0" class="summary-item new">新角色 <b>{{ newCount }}</b></span>
-          <span v-if="existingCount > 0" class="summary-item existing">已有角色 <b>{{ existingCount }}</b></span>
-        </div>
-
-        <div class="candidate-list">
-          <div v-if="candidates.length === 0 && !loading" class="candidate-empty">
-            <el-icon class="empty-icon"><Warning /></el-icon>
-            <span>未识别到角色，请检查大纲内容是否充分</span>
+        <div
+          v-else
+          v-loading="loading"
+          :element-loading-text="loadingText"
+          class="candidate-body"
+        >
+          <div class="candidate-summary">
+            <span class="summary-item">共识别 <b>{{ totalIdentified }}</b> 个角色</span>
+            <span
+              v-if="newCount > 0"
+              class="summary-item new"
+            >新角色 <b>{{ newCount }}</b></span>
+            <span
+              v-if="existingNoConflictCount > 0"
+              class="summary-item existing"
+            >已有角色 <b>{{ existingNoConflictCount }}</b>（无冲突）</span>
+            <span
+              v-if="conflicts.length > 0"
+              class="summary-item conflict"
+            >需修正 <b>{{ conflicts.length }}</b></span>
           </div>
-          <div
-            v-for="(item, idx) in candidates"
-            :key="idx"
-            class="candidate-card"
-            :class="{ 'is-existing': !item.is_new, 'is-selected': item.selected, 'is-editing': editingIdx === idx }"
-          >
-            <!-- 查看模式 -->
-            <template v-if="editingIdx !== idx">
+
+          <div class="candidate-list">
+            <div
+              v-if="candidates.length === 0 && conflicts.length === 0 && !loading"
+              class="candidate-empty"
+            >
+              <el-icon class="empty-icon">
+                <Warning />
+              </el-icon>
+              <span>未识别到角色，请检查大纲内容是否充分</span>
+            </div>
+            <div
+              v-for="(item, idx) in candidates"
+              :key="idx"
+              class="candidate-card"
+              :class="{ 'is-existing': !item.is_new, 'is-selected': item.selected, 'is-editing': editingIdx === idx }"
+            >
+              <!-- 查看模式 -->
+              <template v-if="editingIdx !== idx">
+                <div class="card-header">
+                  <el-checkbox
+                    v-model="item.selected"
+                    :disabled="!item.is_new"
+                  />
+                  <span class="card-name">{{ item.name }}</span>
+                  <!-- 标签组：紧挨名字排成一行 -->
+                  <div class="card-meta">
+                    <el-tag v-if="!item.is_new" size="small" type="info" effect="plain">已有</el-tag>
+                    <el-tag v-else size="small" type="success" effect="dark">新</el-tag>
+                    <el-tag size="small" effect="plain">
+                      {{ item.role_type || '未知' }}
+                    </el-tag>
+                    <span v-if="item.gender" class="card-gender">{{ item.gender }}</span>
+                    <span v-if="item.age" class="card-age">{{ item.age }}岁</span>
+                  </div>
+                  <el-icon
+                    v-if="item.is_new"
+                    class="card-edit-btn"
+                    title="编辑候选角色"
+                    @click.stop="startEdit(idx)"
+                  >
+                    <Edit />
+                  </el-icon>
+                </div>
+                <!-- 已有角色只展示 card-header，明细不再重复占用空间 -->
+                <div v-if="item.is_new" class="card-details">
+                  <div v-if="item.identity" class="detail-row">
+                    <span class="detail-label">身份：</span>
+                    <span>{{ item.identity }}</span>
+                  </div>
+                  <div v-if="item.faction" class="detail-row">
+                    <span class="detail-label">势力：</span>
+                    <span>{{ item.faction }}</span>
+                  </div>
+                </div>
+                <div v-if="item.is_new && item.content" class="card-content-preview">
+                  <div class="detail-row">
+                    <span class="detail-label">内容：</span>
+                    <span>{{ truncate(item.content, 200) }}</span>
+                  </div>
+                </div>
+                <div v-if="item.is_new && item.relationships?.length" class="card-details">
+                  <div class="detail-row">
+                    <span class="detail-label">关系：</span>
+                    <span>{{ formatRelationships(item.relationships) }}</span>
+                  </div>
+                </div>
+              </template>
+
+              <!-- 编辑模式 -->
+              <template v-else>
+                <div class="edit-form">
+                  <div class="edit-row-group">
+                    <div class="edit-row">
+                      <label class="edit-label">姓名</label>
+                      <el-input
+                        v-model="editDraft.name"
+                        size="small"
+                        placeholder="角色名称"
+                        maxlength="100"
+                        class="edit-input"
+                      />
+                    </div>
+                    <div class="edit-row">
+                      <label class="edit-label">势力</label>
+                      <el-input
+                        v-model="editDraft.faction"
+                        size="small"
+                        placeholder="如：青云门"
+                        maxlength="100"
+                        class="edit-input"
+                      />
+                    </div>
+                  </div>
+                  <!-- 定位 / 性别 / 年龄 三项同行 -->
+                  <div class="edit-row-group">
+                    <div class="edit-row">
+                      <label class="edit-label">角色定位</label>
+                      <el-select
+                        v-model="editDraft.role_type"
+                        size="small"
+                        class="edit-input"
+                      >
+                        <el-option label="主角" value="主角"/>
+                        <el-option label="反派" value="反派"/>
+                        <el-option label="配角" value="配角"/>
+                        <el-option label="路人" value="路人"/>
+                      </el-select>
+                    </div>
+                    <div class="edit-row">
+                      <label class="edit-label">性别</label>
+                      <el-select
+                        v-model="editDraft.gender"
+                        size="small"
+                        class="edit-input"
+                      >
+                        <el-option label="男" value="男"/>
+                        <el-option label="女" value="女"/>
+                        <el-option label="未知" value="未知"/>
+                      </el-select>
+                    </div>
+                    <div class="edit-row">
+                      <label class="edit-label">年龄</label>
+                      <el-input-number
+                        v-model="editDraft.age"
+                        size="small"
+                        :min="0"
+                        :max="9999"
+                        controls-position="right"
+                        class="edit-input"
+                      />
+                    </div>
+                  </div>
+                  <div class="edit-row">
+                    <label class="edit-label">身份/称号</label>
+                    <el-input
+                      v-model="editDraft.identity"
+                      size="small"
+                      placeholder="如：青云门执法堂首座"
+                      maxlength="200"
+                      class="edit-input"
+                    />
+                  </div>
+                  <div class="edit-actions">
+                    <AppButton
+                      variant="default"
+                      size="small"
+                      @click="cancelEdit"
+                    >
+                      <el-icon><Close /></el-icon> 取消
+                    </AppButton>
+                    <AppButton
+                      variant="accent"
+                      size="small"
+                      @click="confirmEdit"
+                    >
+                      <el-icon><Check /></el-icon> 确认
+                    </AppButton>
+                  </div>
+                </div>
+              </template>
+            </div>
+            <!-- 冲突卡片：已有角色与大纲冲突，只允许逐字段修正（content / relationships 不参与） -->
+            <div
+              v-for="(conflict, ci) in conflicts"
+              :key="`conflict-${ci}`"
+              class="conflict-card"
+            >
               <div class="card-header">
-                <el-checkbox v-model="item.selected" :disabled="!item.is_new" />
-                <span class="card-name">{{ item.name }}</span>
-                <el-tag v-if="!item.is_new" size="small" type="info" effect="plain">已有</el-tag>
-                <el-tag v-else size="small" type="success" effect="dark">新</el-tag>
-                <el-tag size="small" effect="plain">{{ item.role_type || '未知' }}</el-tag>
-                <span v-if="item.gender" class="card-gender">{{ item.gender }}</span>
-                <span v-if="item.age" class="card-age">{{ item.age }}岁</span>
-                <el-icon
-                  v-if="item.is_new"
-                  class="card-edit-btn"
-                  title="编辑候选角色"
-                  @click.stop="startEdit(idx)"
-                ><Edit /></el-icon>
+                <span class="card-name">{{ conflict.name }}</span>
+                <el-tag
+                  size="small"
+                  type="warning"
+                  effect="dark"
+                >
+                  需修改
+                </el-tag>
               </div>
-              <div class="card-details">
-                <div v-if="item.identity" class="detail-row">
-                  <span class="detail-label">身份：</span>
-                  <span>{{ item.identity }}</span>
-                </div>
-                <div v-if="item.faction" class="detail-row">
-                  <span class="detail-label">势力：</span>
-                  <span>{{ item.faction }}</span>
-                </div>
+              <div
+                v-if="conflict.reason"
+                class="conflict-reason"
+              >
+                {{ conflict.reason }}
               </div>
-              <div v-if="item.content" class="card-content-preview">
-                <div class="detail-row">
-                  <span class="detail-label">内容：</span>
-                  <span>{{ truncate(item.content, 200) }}</span>
-                </div>
-              </div>
-              <div v-if="item.relationships?.length" class="card-details">
-                <div class="detail-row">
-                  <span class="detail-label">关系：</span>
-                  <span>{{ formatRelationships(item.relationships) }}</span>
+              <div
+                v-if="conflict.changes?.length"
+                class="conflict-changes"
+              >
+                <div
+                  v-for="(change, fi) in conflict.changes"
+                  :key="fi"
+                  class="change-row"
+                >
+                  <el-checkbox v-model="change.selected" />
+                  <span class="change-label">{{ change.label }}：</span>
+                  <span class="change-old">{{ change.old || '（空）' }}</span>
+                  <el-icon class="change-arrow">
+                    <Right />
+                  </el-icon>
+                  <span class="change-new">{{ change.new }}</span>
                 </div>
               </div>
-            </template>
-
-            <!-- 编辑模式 -->
-            <template v-else>
-              <div class="edit-form">
-                <div class="edit-row">
-                  <label class="edit-label">姓名</label>
-                  <el-input v-model="editDraft.name" size="small" placeholder="角色名称" maxlength="100" class="edit-input" />
-                </div>
-                <div class="edit-row">
-                  <label class="edit-label">角色定位</label>
-                  <el-select v-model="editDraft.role_type" size="small" class="edit-input">
-                    <el-option label="主角" value="主角" />
-                    <el-option label="反派" value="反派" />
-                    <el-option label="配角" value="配角" />
-                    <el-option label="路人" value="路人" />
-                  </el-select>
-                </div>
-                <div class="edit-row-half">
-                  <div class="edit-row">
-                    <label class="edit-label">性别</label>
-                    <el-select v-model="editDraft.gender" size="small" class="edit-input">
-                      <el-option label="男" value="男" />
-                      <el-option label="女" value="女" />
-                      <el-option label="未知" value="未知" />
-                    </el-select>
-                  </div>
-                  <div class="edit-row">
-                    <label class="edit-label">年龄</label>
-                    <el-input-number v-model="editDraft.age" size="small" :min="0" :max="9999" controls-position="right" class="edit-input" />
-                  </div>
-                </div>
-                <div class="edit-row">
-                  <label class="edit-label">身份/称号</label>
-                  <el-input v-model="editDraft.identity" size="small" placeholder="如：青云门执法堂首座" maxlength="200" class="edit-input" />
-                </div>
-                <div class="edit-actions">
-                  <AppButton variant="default" size="small" @click="cancelEdit">
-                    <el-icon><Close /></el-icon> 取消
-                  </AppButton>
-                  <AppButton variant="accent" size="small" @click="confirmEdit">
-                    <el-icon><Check /></el-icon> 确认
-                  </AppButton>
-                </div>
-              </div>
-            </template>
+            </div>
           </div>
-        </div>
         </div>
       </div>
 
       <!-- 结果阶段 -->
-      <div v-else-if="phase === 'result'" class="result-phase">
+      <div
+        v-else-if="phase === 'result'"
+        class="result-phase"
+      >
         <div class="result-body">
-          <div v-if="createdCount > 0" class="result-success">
-            <el-icon class="result-icon"><CircleCheck /></el-icon>
+          <div
+            v-if="createdCount > 0"
+            class="result-success"
+          >
+            <el-icon class="result-icon">
+              <CircleCheck />
+            </el-icon>
             <span>成功创建 <b>{{ createdCount }}</b> 个角色</span>
           </div>
-          <div v-if="resultErrors.length" class="result-errors">
-            <div v-for="(err, i) in resultErrors" :key="i" class="result-error-item">
+          <div
+            v-if="updatedCount > 0"
+            class="result-success"
+          >
+            <el-icon class="result-icon">
+              <CircleCheck />
+            </el-icon>
+            <span>已更新 <b>{{ updatedCount }}</b> 个角色的设定</span>
+          </div>
+          <div
+            v-if="resultErrors.length"
+            class="result-errors"
+          >
+            <div
+              v-for="(err, i) in resultErrors"
+              :key="i"
+              class="result-error-item"
+            >
               {{ err }}
             </div>
           </div>
@@ -145,16 +298,18 @@
     </div>
 
     <template #footer>
-      <AppButton @click="close">{{ phase === 'result' ? '关闭' : '取消' }}</AppButton>
+      <AppButton @click="close">
+        {{ phase === 'result' ? '关闭' : '取消' }}
+      </AppButton>
       <AppButton
         v-if="phase === 'candidates'"
         variant="accent"
         :loading="creating"
-        :disabled="selectedNewCount === 0"
+        :disabled="selectedNewCount === 0 && selectedChangeCount === 0"
         @click="handleBatchCreate"
       >
         <el-icon><Plus /></el-icon>
-        创建选中角色（{{ selectedNewCount }}）
+        {{ footerActionText }}
       </AppButton>
     </template>
   </AppModal>
@@ -162,7 +317,7 @@
 
 <script setup>
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
-import { Plus, CircleCheck, Warning, Edit, Check, Close } from '@element-plus/icons-vue'
+import { Plus, CircleCheck, Warning, Edit, Check, Close, Right } from '@element-plus/icons-vue'
 import AppModal from '@/components/common/AppModal.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import { streamRequestRaw } from '@/api/sse'
@@ -186,23 +341,50 @@ const SOURCE_TITLES = {
   chapter: '章节中发现新角色',
 }
 
+const SOURCE_LABELS = {
+  outline: '大纲',
+  volume: '卷',
+  chapter: '章节',
+}
+
 const loading = ref(false)
 const creating = ref(false)
 const streaming = ref(false)
 const streamingText = ref('')
+// 流式阶段的进度文案：后端分片抽取时经 `status` 事件下发（第 N/M 个分片…）
+const streamingLabel = ref('AI 正在分析，提取角色信息...')
 const phase = ref('candidates') // candidates | result
 const candidates = ref([])
+const conflicts = ref([])
 const existingCharacters = ref([])
 const createdCount = ref(0)
+const updatedCount = ref(0)
 const resultErrors = ref([])
 const terminalRef = ref(null)
 let abortController = null
 
 const modalTitle = computed(() => SOURCE_TITLES[props.source] || '生成角色')
 const loadingText = computed(() => creating.value ? '正在创建角色...' : 'AI 正在分析中...')
-const newCount = computed(() => candidates.value.filter(c => c.is_new).length)
-const existingCount = computed(() => candidates.value.filter(c => !c.is_new).length)
-const selectedNewCount = computed(() => candidates.value.filter(c => c.is_new && c.selected).length)
+const newCount = computed(() => candidates.value.length)
+// 已有角色总数 - 有冲突的 = 无冲突的（无冲突不占卡片，只体现在汇总计数里）
+const existingNoConflictCount = computed(
+  () => Math.max(0, existingCharacters.value.length - conflicts.value.length),
+)
+const totalIdentified = computed(
+  () => newCount.value + existingNoConflictCount.value + conflicts.value.length,
+)
+const selectedNewCount = computed(() => candidates.value.filter(c => c.selected).length)
+const selectedChangeCount = computed(
+  () => conflicts.value.reduce(
+    (sum, c) => sum + (c.changes || []).filter(ch => ch.selected).length, 0,
+  ),
+)
+const footerActionText = computed(() => {
+  const parts = []
+  if (selectedNewCount.value > 0) parts.push(`创建 ${selectedNewCount.value} 个角色`)
+  if (selectedChangeCount.value > 0) parts.push(`修正 ${selectedChangeCount.value} 处`)
+  return parts.join(' · ') || '无可提交内容'
+})
 
 function truncate(str, len) {
   if (!str) return ''
@@ -243,6 +425,7 @@ function startEdit(idx) {
   const c = candidates.value[idx]
   editDraft.value = {
     name: c.name || '',
+    faction: c.faction || '',
     role_type: c.role_type || '配角',
     gender: c.gender || '未知',
     age: c.age ?? null,
@@ -256,6 +439,7 @@ function confirmEdit() {
   if (idx < 0) return
   const c = candidates.value[idx]
   c.name = editDraft.value.name.trim() || c.name
+  c.faction = (editDraft.value.faction || '').trim()
   c.role_type = normalizeRoleType(editDraft.value.role_type)
   c.gender = editDraft.value.gender
   c.age = editDraft.value.age === '' || editDraft.value.age === null ? null : Number(editDraft.value.age)
@@ -272,10 +456,13 @@ async function fetchCandidates() {
   loading.value = true
   streaming.value = true
   streamingText.value = ''
+  streamingLabel.value = `AI 正在分析${SOURCE_LABELS[props.source] || '内容'}，提取角色信息...`
   phase.value = 'candidates'
   candidates.value = []
+  conflicts.value = []
   resultErrors.value = []
   createdCount.value = 0
+  updatedCount.value = 0
 
   // 构建请求 URL 和 body
   let url, body
@@ -297,14 +484,24 @@ async function fetchCandidates() {
         body,
         signal: abortController.signal,
         timeout: 600000,
-        // onComplete: 解析最终候选列表
+        // onEvent: 消费 status 事件更新进度文案（分片并行抽取时下发）
+        onEvent: (evt) => {
+          if (evt.type === 'status' && evt.message) {
+            streamingLabel.value = evt.message
+          }
+        },
+        // onComplete: 解析最终候选列表与冲突项
         onComplete: (evt) => {
           const list = Array.isArray(evt.candidates) ? evt.candidates : []
           existingCharacters.value = evt.existing_characters || []
           candidates.value = list.map(c => ({
             ...c,
-            selected: c.is_new !== false,
+            selected: true,
             expanded: false,
+          }))
+          conflicts.value = (Array.isArray(evt.conflicts) ? evt.conflicts : []).map(c => ({
+            ...c,
+            changes: (c.changes || []).map(change => ({ ...change, selected: true })),
           }))
         },
       },
@@ -333,9 +530,19 @@ async function fetchCandidates() {
 }
 
 async function handleBatchCreate() {
-  const selected = candidates.value.filter(c => c.is_new && c.selected)
-  if (!selected.length) {
-    showError('请至少选择一个新角色')
+  const selected = candidates.value.filter(c => c.selected)
+  // updates 只带勾选中的字段，且只允许后端白名单内的字段
+  const updates = conflicts.value
+    .map(c => ({
+      name: c.name,
+      changes: Object.fromEntries(
+        (c.changes || []).filter(ch => ch.selected).map(ch => [ch.field, ch.new]),
+      ),
+    }))
+    .filter(u => Object.keys(u.changes).length > 0)
+
+  if (!selected.length && !updates.length) {
+    showError('请至少选择一个要创建的角色或要修正的字段')
     return
   }
   creating.value = true
@@ -354,12 +561,16 @@ async function handleBatchCreate() {
         : props.source === 'volume' ? 'volume_extract'
         : 'chapter_discover',
     }))
-    const res = await characterApi.batchCreate(props.projectId, { characters })
+    const res = await characterApi.batchCreate(props.projectId, { characters, updates })
     createdCount.value = res.created_count || 0
+    updatedCount.value = res.updated_count || 0
     resultErrors.value = res.errors || []
     phase.value = 'result'
-    if (createdCount.value > 0) {
-      showSuccess(`成功创建 ${createdCount.value} 个角色`)
+    if (createdCount.value > 0 || updatedCount.value > 0) {
+      const parts = []
+      if (createdCount.value > 0) parts.push(`成功创建 ${createdCount.value} 个角色`)
+      if (updatedCount.value > 0) parts.push(`已更新 ${updatedCount.value} 个角色`)
+      showSuccess(parts.join('，'))
       emit('created')
     }
   } catch (err) {
@@ -389,8 +600,11 @@ watch(
   │   └── .app-modal-body (flex: 1, flex column)
   │       └── .modal-body-wrapper (flex: 1, flex column, overflow: hidden)
   │           ├── .candidate-phase (flex: 1, flex column) — 检测阶段
-  │           │   ├── .candidate-summary (固定, flex-shrink: 0)
-  │           │   └── .candidate-list (flex: 1, overflow-y: auto) ← 内部滚动
+  │           │   ├── .streaming-phase (flex: 1, flex column)
+  │           │   │   └── .streaming-terminal (flex: 1, overflow-y: auto) ← 占满剩余空间
+  │           │   └── .candidate-body (flex: 1, flex column) — 候选列表阶段
+  │           │       ├── .candidate-summary (固定, flex-shrink: 0)
+  │           │       └── .candidate-list (flex: 1, overflow-y: auto) ← 内部滚动
   │           └── .result-phase (flex: 1, flex column) — 结果阶段
   └── el-dialog__footer (固定)
 */
@@ -415,6 +629,7 @@ watch(
 /* ---- 流式分析阶段 ---- */
 .streaming-phase {
   flex: 1;
+  min-height: 0; /* 让终端能吃掉 header 之外的剩余高度 */
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -452,11 +667,10 @@ watch(
 
 .streaming-terminal {
   flex: 1;
-  min-height: 80px;
-  max-height: 120px;
+  min-height: 120px;
   padding: 12px 14px;
   border-radius: var(--radius-md);
-  background: var(--glass-bg, rgba(0, 0, 0, 0.2));
+  background: var(--code-bg);
   border: 1px solid var(--glass-border);
   font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
   font-size: 12px;
@@ -485,6 +699,14 @@ watch(
   50% { opacity: 0; }
 }
 
+/* 候选阶段的 flex 传递层：缺失会让 .candidate-list 的 flex:1 失效，导致列表撑破容器且无法滚动 */
+.candidate-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .candidate-summary {
   display: flex;
   gap: 16px;
@@ -505,6 +727,7 @@ watch(
 
   .summary-item.new b { color: var(--success); }
   .summary-item.existing b { color: var(--text-muted); }
+  .summary-item.conflict b { color: var(--warning); }
 }
 
 .candidate-list {
@@ -535,13 +758,14 @@ watch(
 .candidate-card {
   padding: 16px 18px;
   border-radius: var(--radius-md);
-  background: var(--glass-bg, rgba(255, 255, 255, 0.03));
+  background: var(--overlay-subtle);
   border: 1px solid var(--glass-border);
   transition: all 0.2s;
+  flex-shrink: 0; /* 列表溢出时不被压缩，交由 .candidate-list 滚动 */
 
   &:hover {
-    border-color: rgba(255, 255, 255, 0.12);
-    background: rgba(255, 255, 255, 0.05);
+    border-color: var(--line-strong);
+    background: var(--overlay-soft);
   }
 
   &.is-selected {
@@ -565,7 +789,15 @@ watch(
   font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
-  margin-right: auto;
+}
+
+/* 标签组：紧挨角色名排成一行，多余空间留给右侧编辑按钮 */
+.card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
 }
 
 .card-gender,
@@ -575,7 +807,7 @@ watch(
 }
 
 .card-details {
-  padding-left: 32px;
+  // padding-left: 32px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -595,6 +827,66 @@ watch(
 .card-expand {
   padding-left: 32px;
   margin-top: 6px;
+}
+
+/* ---- 冲突卡片（已有角色需修正，只允许字段级覆盖）---- */
+.conflict-card {
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  background: rgba(251, 191, 36, 0.06);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  flex-shrink: 0;
+
+  .card-header {
+    margin-bottom: 0;
+
+    /* 冲突卡片：角色名左、状态标签右，保持原有对排 */
+    .card-name {
+      margin-right: auto;
+    }
+  }
+}
+
+.conflict-reason {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
+.conflict-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+  padding-left: 4px;
+}
+
+.change-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.change-label {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.change-old {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.change-arrow {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.change-new {
+  color: var(--warning);
+  font-weight: 500;
 }
 
 .result-body {
@@ -639,17 +931,19 @@ watch(
 
 // 内联编辑
 .card-edit-btn {
+  /* 推到行末，独占最右侧；显式 36×36 方块 + 底色描边，一眼可见可点 */
   margin-left: auto;
+  flex-shrink: 0;
   cursor: pointer;
-  color: var(--text-muted);
-  font-size: 14px;
-  padding: 2px;
-  border-radius: 4px;
+  width: 20px;
+  height: 20px;
+  font-size: 22px;
   transition: all 0.2s;
 
   &:hover {
     color: var(--primary);
-    background: rgba(99, 102, 241, 0.1);
+    background: rgba(99, 102, 241, 0.22);
+    border-color: rgba(99, 102, 241, 0.6);
   }
 }
 
@@ -670,12 +964,14 @@ watch(
   gap: 8px;
 }
 
-.edit-row-half {
+/* 一行内并排放 N 个字段（姓名+势力 / 定位+性别+年龄） */
+.edit-row-group {
   display: flex;
   gap: 12px;
 
   .edit-row {
     flex: 1;
+    min-width: 0;
   }
 }
 

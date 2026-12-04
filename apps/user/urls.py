@@ -15,6 +15,10 @@ from .views import (
     # LLM Config
     LLMConfigView,
     ApiLLMConfigView,
+    ApiLLMConfigToggleView,
+    ApiLLMConfigTestView,
+    ApiLLMConfigTestParamsView,
+    ApiLLMTaskConfigView,
     # Embedding Config
     ApiEmbeddingConfigView,
 )
@@ -44,6 +48,10 @@ urlpatterns = [
 
     # API LLM
     path('api/llm-config/', ApiLLMConfigView.as_view(), name='api_llm_config'),
+    path('api/llm-config/toggle/', ApiLLMConfigToggleView.as_view(), name='api_llm_config_toggle'),
+    path('api/llm-config/test/', ApiLLMConfigTestView.as_view(), name='api_llm_config_test'),
+    path('api/llm-config/test-params/', ApiLLMConfigTestParamsView.as_view(), name='api_llm_config_test_params'),
+    path('api/llm-config/task/', ApiLLMTaskConfigView.as_view(), name='api_llm_task_config'),
 
     # API Embedding/Rerank
     path('api/embedding-config/', ApiEmbeddingConfigView.as_view(), name='api_embedding_config'),

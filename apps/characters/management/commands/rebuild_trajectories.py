@@ -24,12 +24,12 @@ class Command(BaseCommand):
         project_id = options['project_id']
         dry_run = options['dry_run']
 
-        # 获取已完成的章节（按章节号排序）
+        # 获取已完成的章节（按章节号排序）；卷版本是轨迹的归属锚点，需一并取出
         chapters = ChapterList.objects.filter(
             volume__project_id=project_id,
         ).exclude(
             content=''
-        ).order_by('chapter_number')
+        ).select_related('volume__volume_version').order_by('chapter_number')
 
         if not chapters.exists():
             self.stdout.write(f'项目 {project_id} 没有已完成的章节')
@@ -44,6 +44,8 @@ class Command(BaseCommand):
         char_name_map = {c.name: c for c in characters}
         created_count = 0
         skipped_count = 0
+        # 按卷版本分组收集受影响角色：图谱轨迹边必须与角色 / 轨迹同版本
+        touched_by_version = {}
 
         for chapter in chapters:
             # 检查该章节是否已有轨迹记录（通过 chapter_ids 字段匹配）
@@ -55,9 +57,13 @@ class Command(BaseCommand):
                 continue
 
             # 从章节内容中简单匹配角色出现（文本匹配）
+            # 只匹配与本章同卷版本的角色：跨版本角色同名不同设定，不应互相认领
             content = chapter.content or ''
+            volume_version_id = chapter.volume.volume_version_id
             matched_chars = []
             for char_name, char_obj in char_name_map.items():
+                if char_obj.volume_version_id != volume_version_id:
+                    continue
                 if char_name in content:
                     matched_chars.append(char_obj)
 
@@ -103,6 +109,7 @@ class Command(BaseCommand):
                     CharacterTrajectory.objects.create(
                         character=char,
                         project_id=project_id,
+                        volume_version_id=volume_version_id,
                         source='chapter',
                         title=f"第{chapter_number}章出场",
                         start_time=time_str,
@@ -112,6 +119,7 @@ class Command(BaseCommand):
                         details=details,
                     )
                     created_count += 1
+                    touched_by_version.setdefault(volume_version_id, set()).add(char.pk)
 
         action = '预览' if dry_run else '补录'
         self.stdout.write(
@@ -119,3 +127,14 @@ class Command(BaseCommand):
             f'跳过 {skipped_count} 个已有轨迹的章节，'
             f'共处理 {chapters.count()} 个章节'
         )
+
+        # 补录后同步重建图谱 trajectory 边：图谱侧没有轨迹信号，
+        # 不同步的话补录的轨迹不会出现在图谱上
+        if not dry_run and touched_by_version:
+            from apps.graph.services import GraphService
+            edge_count = 0
+            total_touched = 0
+            for vv_id, ids in touched_by_version.items():
+                edge_count += GraphService.build_trajectories_for_characters(project_id, sorted(ids), volume_version_id=vv_id)
+                total_touched += len(ids)
+            self.stdout.write(f'已重建 {total_touched} 个角色的图谱轨迹边（{edge_count} 条）')

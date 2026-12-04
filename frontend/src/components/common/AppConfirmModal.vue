@@ -10,11 +10,16 @@
     @update:visible="$emit('update:visible', $event)"
     @cancel="handleCancel"
   >
-    <div class="confirm-message" v-html="sanitizedMessage" />
+    <div
+      class="confirm-message"
+      v-html="sanitizedMessage"
+    />
 
     <template #footer>
       <div class="confirm-actions">
-        <AppButton @click="handleCancel">{{ cancelText }}</AppButton>
+        <AppButton @click="handleCancel">
+          {{ cancelText }}
+        </AppButton>
         <AppButton
           :variant="danger ? 'danger' : 'accent'"
           :loading="confirmLoading"

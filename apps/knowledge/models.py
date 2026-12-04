@@ -17,8 +17,9 @@ class KnowledgeVector(models.Model):
         ('outline', '大纲版本'),
         ('worldview', '世界观分区'),
         ('character', '角色'),
-        ('volume', '卷大纲'),
         ('chapter', '章节段落'),
+        ('timeline_event', '时间线事件'),
+        # 注：volume（卷大纲）/ note（随手记）不参与向量检索
     ]
 
     # 与旧 Milvus id 格式保持一致："{project_id}_{doc_type}_{pk_or_category}[_suffix]"
@@ -39,6 +40,8 @@ class KnowledgeVector(models.Model):
     metadata = models.JSONField(default=dict, blank=True, verbose_name='扩展元数据(JSONB)')
 
     # 向量列。维度是 DB schema 常量（pgvector HNSW ≤2000），与 settings 默认的 EMBEDDING_DIM=1024 一致。
+    # 写入的向量由 `embedder.align_dimension` 对齐到该维度（超长按 MRL 截断 + 重新归一化），
+    # 因此更换高维 Embedding 模型（如 Qwen3-Embedding-8B 默认 4096）不会再导致写入失败。
     # 如果你想改 embedding 维度：先改下面字面量，再运行 makemigrations 生成 ALTER 迁移，再重新全量 encode knowledge_vector。
     embedding = VectorField(
         dimensions=1024,

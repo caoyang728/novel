@@ -3,6 +3,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 from datetime import timedelta
 
+from celery.schedules import crontab
+from corsheaders.defaults import default_headers
+
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -36,6 +39,9 @@ INSTALLED_APPS = [
     'apps.timeline.apps.TimelineConfig',
     'apps.knowledge.apps.KnowledgeConfig',
     'apps.graph.apps.GraphConfig',
+    'apps.prompt.apps.PromptConfig',
+    'apps.generation.apps.GenerationConfig',
+    'apps.llm.apps.LLMModuleConfig',
 ]
 
 MIDDLEWARE = [
@@ -44,6 +50,9 @@ MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
+    # 请求级追踪 + 请求日志：必须放在 JWTAuthenticationMiddleware **之前**
+    # （详见 novel_agent/middleware.py::TraceIdMiddleware 的类文档）
+    'novel_agent.middleware.TraceIdMiddleware',
     'novel_agent.middleware.JWTAuthenticationMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
@@ -141,6 +150,14 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 CORS_ALLOW_ALL_ORIGINS = True
+# 前端会带 `X-Trace-Id`（请求级追踪）与 `X-Project-Id`（请求日志归属项目）两个自定义头，
+# 必须显式放行，否则跨域预检（OPTIONS）会失败
+CORS_ALLOW_HEADERS = (*default_headers, 'x-trace-id', 'x-project-id')
+# 允许前端读取响应头里的 trace_id 做对账
+CORS_EXPOSE_HEADERS = ['X-Trace-Id']
+
+#: API 请求日志保留天数（Celery Beat 每日清理，见 CELERY_BEAT_SCHEDULE）
+API_REQUEST_LOG_RETENTION_DAYS = int(os.getenv('API_REQUEST_LOG_RETENTION_DAYS', '30'))
 
 LLM_API_KEY = os.getenv('LLM_API_KEY', '')
 LLM_MODEL = os.getenv('LLM_MODEL', 'deepseek-v4-flash')
@@ -148,7 +165,7 @@ LLM_BASE_URL = os.getenv('LLM_BASE_URL', 'https://api.deepseek.com')
 LLM_TEMPERATURE = float(os.getenv('LLM_TEMPERATURE', '0.7'))
 LLM_MAX_TOKENS = int(os.getenv('LLM_MAX_TOKENS', '4096'))
 LLM_TIMEOUT = int(os.getenv('LLM_TIMEOUT', '600'))
-LLM_OUTLINE_TIMEOUT = int(os.getenv('LLM_OUTLINE_TIMEOUT', '300'))  # 大纲构建专用超时（秒）
+# 注：LLM_OUTLINE_TIMEOUT 为死配置（P27：全仓仅定义、无引用），已移除
 LLM_RETRY = int(os.getenv('LLM_RETRY', '3'))
 LLM_RETRY_INTERVAL = int(os.getenv('LLM_RETRY_INTERVAL', '5'))
 
@@ -196,6 +213,29 @@ CELERY_WORKER_PREFETCH_MULTIPLIER = 1  # 长任务场景：公平调度优先
 
 CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
 CELERY_BEAT_SYNC_EVERY = int(os.getenv('CELERY_BEAT_SYNC_EVERY', '60'))
+
+# Beat 周期任务（DatabaseScheduler 首次启动时导入，之后可在 admin 中调整）
+CELERY_BEAT_SCHEDULE = {
+    # 回收僵死的提示词优化运行：Worker 被 kill 后 Run 不会自己写终态，
+    # 以「最新步骤事件时间」为心跳，超时即标记为失败（阈值见 PROMPT_RUN_STALE_SECONDS）
+    'prompt-reap-stale-runs': {
+        'task': 'prompt_optimization.reap_stale_runs',
+        'schedule': timedelta(seconds=300),
+        'options': {'expires': 240},
+    },
+    # 回收僵死的生成任务（章节概述 / 多章正文）：Worker 被 kill 后任务会永远停在
+    # running，导致该卷被永久只读且用户无法自救（阈值见 CHAPTER_TASK_STALE_SECONDS）
+    'generation-reap-stale-tasks': {
+        'task': 'generation.reap_stale_tasks',
+        'schedule': timedelta(seconds=120),
+        'options': {'expires': 100},
+    },
+    # 清理过期的 API 请求日志（保留天数见 API_REQUEST_LOG_RETENTION_DAYS）
+    'llm-cleanup-request-logs': {
+        'task': 'llm.cleanup_request_logs',
+        'schedule': crontab(hour=3, minute=0),
+    },
+}
 
 # ============ Django REST Framework ============
 REST_FRAMEWORK = {

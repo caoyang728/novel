@@ -2,7 +2,7 @@
 characters 辅助方法测试
 
 包含：静态方法、BaseCharacterAPIView 辅助方法、关系同步方法、
-      _batch_sync_characters_to_graph、_parse_candidate_list
+      _batch_sync_characters_to_graph
 
 运行命令:
     python manage.py test apps.characters.tests.test_helpers --keepdb -v2
@@ -12,119 +12,11 @@ from django.test import TestCase
 
 from apps.characters.models import Character
 from apps.characters.views import (
-    ApiCharacterGenerateFromOutlineView,
     ApiCharacterOptimizeView,
     ApiCharacterOptimizeSaveView,
     BaseCharacterAPIView,
 )
 from apps.characters.tests.conftest import _create_test_data
-
-
-# ============ _parse_candidates 静态方法测试 ============
-
-class ParseCandidatesStaticMethodTest(TestCase):
-    """ApiCharacterGenerateFromOutlineView._parse_candidates 静态方法测试"""
-
-    def test_parse_valid_json_array(self):
-        """解析有效的 JSON 数组"""
-        llm_content = json.dumps([
-            {"name": "张三", "role_type": "主角", "gender": "男"},
-            {"name": "李四", "role_type": "配角", "gender": "女"},
-        ], ensure_ascii=False)
-        result = ApiCharacterGenerateFromOutlineView._parse_candidates(llm_content, [])
-        self.assertEqual(len(result), 2)
-        self.assertEqual(result[0]['name'], '张三')
-        self.assertTrue(result[0]['is_new'])
-        self.assertTrue(result[1]['is_new'])
-
-    def test_parse_with_existing_names(self):
-        """标记已有角色为非新建"""
-        llm_content = json.dumps([
-            {"name": "张三", "role_type": "主角"},
-            {"name": "王五", "role_type": "配角"},
-        ], ensure_ascii=False)
-        result = ApiCharacterGenerateFromOutlineView._parse_candidates(llm_content, ['张三'])
-        self.assertEqual(len(result), 2)
-        self.assertFalse(result[0]['is_new'])
-        self.assertTrue(result[1]['is_new'])
-
-    def test_parse_from_markdown_code_block(self):
-        """从 markdown 代码块中提取 JSON"""
-        llm_content = '''以下是从大纲提取的角色列表：
-
-```json
-[
-    {"name": "赵六", "role_type": "反派", "gender": "男"},
-    {"name": "孙七", "role_type": "配角", "gender": "女"}
-]
-```
-
-以上就是提取的角色。'''
-        result = ApiCharacterGenerateFromOutlineView._parse_candidates(llm_content, [])
-        self.assertEqual(len(result), 2)
-        self.assertEqual(result[0]['name'], '赵六')
-        self.assertEqual(result[1]['name'], '孙七')
-
-    def test_parse_from_code_block_without_json_label(self):
-        """从无语言标签的代码块中提取 JSON"""
-        llm_content = '''```
-[
-    {"name": "周八", "role_type": "主角"}
-]
-```'''
-        result = ApiCharacterGenerateFromOutlineView._parse_candidates(llm_content, [])
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]['name'], '周八')
-
-    def test_parse_no_json_array(self):
-        """没有 JSON 数组时返回空列表"""
-        llm_content = "这是一段普通文本，没有 JSON 内容"
-        result = ApiCharacterGenerateFromOutlineView._parse_candidates(llm_content, [])
-        self.assertEqual(result, [])
-
-    def test_parse_invalid_json(self):
-        """JSON 解析失败时返回空列表"""
-        llm_content = '[{"name": "张三", invalid json}]'
-        result = ApiCharacterGenerateFromOutlineView._parse_candidates(llm_content, [])
-        self.assertEqual(result, [])
-
-    def test_parse_non_list_json(self):
-        """JSON 不是数组时返回空列表"""
-        llm_content = json.dumps({"name": "张三"})
-        result = ApiCharacterGenerateFromOutlineView._parse_candidates(llm_content, [])
-        self.assertEqual(result, [])
-
-    def test_parse_skip_items_without_name(self):
-        """跳过没有 name 字段的项"""
-        llm_content = json.dumps([
-            {"name": "张三", "role_type": "主角"},
-            {"role_type": "配角"},
-            {"name": "", "role_type": "配角"},
-            {"name": "李四", "role_type": "反派"},
-        ], ensure_ascii=False)
-        result = ApiCharacterGenerateFromOutlineView._parse_candidates(llm_content, [])
-        self.assertEqual(len(result), 2)
-        self.assertEqual(result[0]['name'], '张三')
-        self.assertEqual(result[1]['name'], '李四')
-
-    def test_parse_strips_whitespace_from_name(self):
-        """去除名称两端空白"""
-        llm_content = json.dumps([
-            {"name": "  张三  ", "role_type": "主角"},
-        ], ensure_ascii=False)
-        result = ApiCharacterGenerateFromOutlineView._parse_candidates(llm_content, [])
-        self.assertEqual(result[0]['name'], '张三')
-
-    def test_parse_non_dict_items_skipped(self):
-        """非字典项被跳过"""
-        llm_content = json.dumps([
-            "not a dict",
-            123,
-            {"name": "张三", "role_type": "主角"},
-        ], ensure_ascii=False)
-        result = ApiCharacterGenerateFromOutlineView._parse_candidates(llm_content, [])
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]['name'], '张三')
 
 
 # ============ _post_process_optimize 静态方法测试 ============
@@ -298,19 +190,19 @@ class BaseCharacterHelperMethodsTest(TestCase):
 
     def test_get_worldview_str_with_worldview(self):
         """有世界观时返回世界观内容"""
-        self.view.get_worldview_context = lambda project: '这是一个完整的修仙世界观'
+        self.view.get_worldview_context = lambda project, worldview: '这是一个完整的修仙世界观'
         result = self.view._get_worldview_str(self.project)
         self.assertEqual(result, '这是一个完整的修仙世界观')
 
     def test_get_worldview_str_without_worldview(self):
         """无世界观时返回默认文本"""
-        self.view.get_worldview_context = lambda project: None
+        self.view.get_worldview_context = lambda project, worldview: None
         result = self.view._get_worldview_str(self.project)
         self.assertEqual(result, '暂无世界观设定')
 
     def test_get_worldview_str_with_placeholder(self):
         """世界观包含'暂无'时返回默认文本"""
-        self.view.get_worldview_context = lambda project: '（暂无世界观设定）'
+        self.view.get_worldview_context = lambda project, worldview: '（暂无世界观设定）'
         result = self.view._get_worldview_str(self.project)
         self.assertEqual(result, '暂无世界观设定')
 
@@ -709,6 +601,96 @@ class CharacterRelationshipMethodsTest(TestCase):
         self.assertIsNone(BaseCharacterAPIView._parse_relationship_string(None))
 
 
+# ============ format_characters_context 测试 ============
+
+class FormatCharactersContextTest(TestCase):
+    """`utils.helpers.format_characters_context` 上下文格式化测试
+
+    回归背景：该函数曾引用 Character 上不存在的字段（personality / backstory /
+    motivation / abilities / development），异常被 try/except 吞掉后恒降级为
+    「（暂无人物设定）」，导致所有生成接口的人物上下文静默丢失。
+    """
+
+    def setUp(self):
+        self.user, self.project, self.character = _create_test_data()
+
+    def test_no_character_returns_placeholder(self):
+        """项目下无角色时返回占位文案"""
+        from utils.helpers import format_characters_context
+        Character.objects.all().delete()
+        self.assertEqual(format_characters_context(self.project), '（暂无人物设定）')
+
+    def test_deleted_character_excluded(self):
+        """软删除角色不进入上下文"""
+        from utils.helpers import format_characters_context
+        Character.objects.filter(pk=self.character.pk).update(is_deleted=True)
+        self.assertEqual(format_characters_context(self.project), '（暂无人物设定）')
+
+    def test_basic_fields_formatted(self):
+        """基础字段按「标签：值」拼接，使用模型真实字段名"""
+        from utils.helpers import format_characters_context
+        result = format_characters_context(self.project)
+        self.assertIn('【张三】', result)
+        self.assertIn('角色：主角', result)
+        self.assertIn('性别：男', result)
+        self.assertIn('年龄：25', result)
+        self.assertIn('身份：剑仙', result)
+        self.assertIn('阵营：正派', result)
+        self.assertIn('标签：一剑破万法', result)
+        self.assertIn('设定：', result)
+        # 修复后不再因非法字段降级
+        self.assertNotIn('（暂无人物设定）', result)
+
+    def test_unknown_gender_skipped(self):
+        """性别为「未知」时不输出该字段"""
+        from utils.helpers import format_characters_context
+        Character.objects.filter(pk=self.character.pk).update(gender='未知')
+        self.assertNotIn('性别：', format_characters_context(self.project))
+
+    def test_relationships_formatted(self):
+        """关系列表渲染为「目标(类型)」，忽略缺失字段的条目"""
+        from utils.helpers import format_characters_context
+        Character.objects.filter(pk=self.character.pk).update(relationships=[
+            {'targetName': '李四', 'relationshipType': '朋友'},
+            {'targetName': '', 'relationshipType': '敌人'},
+            '不是一个字典',
+            {'targetName': '王五'},
+        ])
+        result = format_characters_context(self.project)
+        self.assertIn('关系：李四(朋友)', result)
+        # 目标名 / 类型缺失或非 dict 的条目被跳过
+        self.assertNotIn('敌人', result)
+        self.assertNotIn('王五', result)
+
+    def test_long_content_truncated(self):
+        """角色正文字数超过 300 时截断并追加省略号"""
+        from utils.helpers import format_characters_context
+        Character.objects.filter(pk=self.character.pk).update(content='甲' * 400)
+        result = format_characters_context(self.project)
+        self.assertIn('设定：' + '甲' * 300 + '…', result)
+        self.assertNotIn('甲' * 301, result)
+
+    def test_content_within_limit_not_truncated(self):
+        """角色正文未超限时原样输出"""
+        from utils.helpers import format_characters_context
+        Character.objects.filter(pk=self.character.pk).update(content='乙' * 300)
+        result = format_characters_context(self.project)
+        self.assertIn('设定：' + '乙' * 300, result)
+        self.assertNotIn('…', result)
+
+    def test_multiple_characters(self):
+        """多个角色各自成段，以「【姓名】」开头"""
+        from utils.helpers import format_characters_context
+        Character.objects.create(
+            project=self.project, name='李四', role_type='配角', gender='女', age=20,
+        )
+        result = format_characters_context(self.project)
+        starts = [line for line in result.split('\n') if line.startswith('【')]
+        self.assertEqual(len(starts), 2)
+        self.assertTrue(starts[0].startswith('【张三】'))
+        self.assertTrue(starts[1].startswith('【李四】'))
+
+
 # ============ _batch_sync_characters_to_graph 测试 ============
 
 class BatchSyncCharactersToGraphTest(TestCase):
@@ -737,122 +719,3 @@ class BatchSyncCharactersToGraphTest(TestCase):
         from apps.characters.views import _batch_sync_characters_to_graph
         _batch_sync_characters_to_graph(self.project, [{'id': None}])
 
-
-# ============ _parse_candidate_list 测试 ============
-
-class ParseCandidateListFunctionTest(TestCase):
-    """new_views._parse_candidate_list 函数测试"""
-
-    def test_parse_dict_with_characters_key(self):
-        """解析包含 characters 键的 JSON 对象"""
-        from apps.characters.new_views import _parse_candidate_list
-        llm_content = json.dumps({
-            "characters": [
-                {"name": "张三", "role_type": "主角"},
-                {"name": "李四", "role_type": "配角"},
-            ]
-        }, ensure_ascii=False)
-        result = _parse_candidate_list(llm_content, [])
-        self.assertEqual(len(result), 2)
-        self.assertTrue(result[0]['is_new'])
-        self.assertTrue(result[1]['is_new'])
-
-    def test_parse_with_existing_names(self):
-        """标记已有角色"""
-        from apps.characters.new_views import _parse_candidate_list
-        llm_content = json.dumps({
-            "characters": [
-                {"name": "张三", "role_type": "主角"},
-                {"name": "王五", "role_type": "配角"},
-            ]
-        }, ensure_ascii=False)
-        result = _parse_candidate_list(llm_content, ['张三'])
-        self.assertEqual(len(result), 2)
-        self.assertFalse(result[0]['is_new'])
-        self.assertTrue(result[1]['is_new'])
-
-    def test_parse_invalid_content(self):
-        """无效内容返回空列表"""
-        from apps.characters.new_views import _parse_candidate_list
-        result = _parse_candidate_list('这不是 JSON', [])
-        self.assertEqual(result, [])
-
-    def test_parse_dict_with_candidates_key(self):
-        """对象中包含 candidates 键"""
-        from apps.characters.new_views import _parse_candidate_list
-        llm_content = json.dumps({
-            "candidates": [
-                {"name": "张三", "role_type": "主角"},
-            ]
-        }, ensure_ascii=False)
-        result = _parse_candidate_list(llm_content, [])
-        self.assertEqual(len(result), 1)
-
-    def test_parse_dict_with_roles_key(self):
-        """对象中包含 roles 键"""
-        from apps.characters.new_views import _parse_candidate_list
-        llm_content = json.dumps({
-            "roles": [
-                {"name": "张三", "role_type": "主角"},
-            ]
-        }, ensure_ascii=False)
-        result = _parse_candidate_list(llm_content, [])
-        self.assertEqual(len(result), 1)
-
-    def test_parse_dict_without_array_key_returns_empty(self):
-        """不含 characters/candidates/roles 键的对象返回空"""
-        from apps.characters.new_views import _parse_candidate_list
-        llm_content = json.dumps({"other_key": "value"})
-        result = _parse_candidate_list(llm_content, [])
-        self.assertEqual(result, [])
-
-    def test_parse_non_list_non_dict_returns_empty(self):
-        """非列表非字典结果返回空"""
-        from apps.characters.new_views import _parse_candidate_list
-        result = _parse_candidate_list('"just a string"', [])
-        self.assertEqual(result, [])
-
-    def test_parse_skip_items_without_name(self):
-        """跳过没有 name 的项"""
-        from apps.characters.new_views import _parse_candidate_list
-        llm_content = json.dumps({
-            "characters": [
-                {"name": "张三", "role_type": "主角"},
-                {"role_type": "配角"},
-                {"name": ""},
-            ]
-        }, ensure_ascii=False)
-        result = _parse_candidate_list(llm_content, [])
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]['name'], '张三')
-
-    def test_parse_strips_whitespace(self):
-        """去除名称空白"""
-        from apps.characters.new_views import _parse_candidate_list
-        llm_content = json.dumps({
-            "characters": [
-                {"name": "  张三  ", "role_type": "主角"},
-            ]
-        }, ensure_ascii=False)
-        result = _parse_candidate_list(llm_content, [])
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]['name'], '张三')
-
-    def test_parse_empty_characters_list(self):
-        """空 characters 列表返回空结果"""
-        from apps.characters.new_views import _parse_candidate_list
-        llm_content = json.dumps({"characters": []})
-        result = _parse_candidate_list(llm_content, [])
-        self.assertEqual(result, [])
-
-    def test_parse_characters_with_non_dict_items(self):
-        """characters 中非字典项被跳过"""
-        from apps.characters.new_views import _parse_candidate_list
-        llm_content = json.dumps({
-            "characters": [
-                "string", 123, None, {"name": "张三"},
-            ]
-        }, ensure_ascii=False)
-        result = _parse_candidate_list(llm_content, [])
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]['name'], '张三')

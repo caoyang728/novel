@@ -18,7 +18,8 @@ export const timelineUrls = {
 
 export const timelineApi = {
   // 事件列表
-  getEvents: (projectId) => api.get(`/api/projects/${projectId}/timeline/events/`),
+  // params 可带 `volume_version_id`：下游时间线按卷版本隔离（见 plan-volume-version-tree.md）
+  getEvents: (projectId, params) => api.get(`/api/projects/${projectId}/timeline/events/`, { params }),
 
   // 事件详情
   getEvent: (projectId, eventId) => api.get(`/api/projects/${projectId}/timeline/events/${eventId}/`),

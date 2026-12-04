@@ -3,101 +3,22 @@ from loguru import logger
 from django.shortcuts import render, redirect
 from django.views import View
 from django.http import JsonResponse
-from django.contrib.auth import authenticate, login, logout
-from django.contrib.auth.models import User
+from django.contrib.auth import logout
 from django.utils import timezone
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework import status
-from rest_framework_simplejwt.tokens import RefreshToken
-from rest_framework_simplejwt.exceptions import InvalidToken
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from django.db import models
 
 from novel_agent.authentication import JWTAuthentication
 
-from .models import LLMConfig, UserLLMConfig, TokenUsageLog, UserEmbeddingConfig
+from .models import LLMConfig, UserLLMConfig, UserEmbeddingConfig
+from apps.llm.models import TokenUsageLog
 from .rsa_utils import get_public_key_pem, decrypt_password
-
-
-def _test_llm_connection(api_key, base_url, model_name):
-    """测试LLM连接是否可用，返回 (success, message)"""
-    import requests
-    
-    # 构建请求URL
-    url = f"{base_url.rstrip('/')}/chat/completions" if base_url else "https://api.openai.com/v1/chat/completions"
-    
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json"
-    }
-    
-    payload = {
-        "model": model_name,
-        "messages": [{"role": "user", "content": "Hi"}],
-        "max_tokens": 10
-    }
-    
-    try:
-        response = requests.post(url, json=payload, headers=headers, timeout=15)
-        data = response.json()
-        
-        # 调试日志
-        print(f"[LLM测试] URL: {url}")
-        print(f"[LLM测试] Model: {model_name}")
-        print(f"[LLM测试] Status: {response.status_code}")
-        print(f"[LLM测试] Response: {data}")
-        
-        if response.status_code == 200:
-            # 检查是否有有效的响应内容
-            choices = data.get('choices', [])
-            if choices:
-                message = choices[0].get('message', {})
-                content = message.get('content', '')
-                # MiMo 等推理模型可能返回 reasoning_content
-                reasoning = message.get('reasoning_content', '')
-                if content or reasoning:
-                    return True, '连接成功'
-                # 有 choices 但内容为空，也算连接成功
-                return True, '连接成功（响应内容为空）'
-            return False, '响应格式异常'
-        else:
-            error_msg = data.get('error', {}).get('message', '')
-            if not error_msg:
-                error_msg = str(data)[:100]
-            
-            if response.status_code == 401:
-                return False, 'API密钥无效'
-            elif response.status_code == 404:
-                return False, '模型不存在'
-            elif response.status_code == 429:
-                return True, '连接成功（限流中）'
-            return False, f'请求失败: {error_msg}'
-    except requests.exceptions.Timeout:
-        return False, '连接超时'
-    except requests.exceptions.ConnectionError:
-        return False, '无法连接到API地址'
-    except Exception as e:
-        return False, str(e)[:100]
-
-
-def sync_default_task_config(user, llm_config):
-    """将默认模型配置同步到'默认'任务场景"""
-    UserLLMConfig.objects.update_or_create(
-        user=user,
-        task_type='default',
-        defaults={
-            'llm_config': llm_config,
-            'temperature': None,
-            'max_tokens': None,
-        }
-    )
-
-
-def clear_default_task_config(user):
-    """清除'默认'任务场景配置"""
-    UserLLMConfig.objects.filter(user=user, task_type='default').delete()
+from .services import LLMConfigService, AuthService
+from .services import sync_default_task_config  # 旧模板视图引用
 
 
 # ============ Auth Views ============
@@ -117,53 +38,30 @@ class RSAPublicKeyView(APIView):
             return Response({'success': False, 'message': '获取公钥失败'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-def _extract_password(request, field='password'):
-    """从请求中提取密码，支持 RSA 加密和明文两种格式"""
-    encrypted = request.data.get(f'{field}_encrypted')
-    if encrypted:
-        try:
-            return decrypt_password(encrypted)
-        except Exception as e:
-            logger.error(f'RSA解密失败: {e}')
-            raise ValueError('密码解密失败')
-    return request.data.get(field)
-
 
 class LoginView(APIView):
     '''登录视图'''
 
     authentication_classes = []     # 关闭所有认证
     permission_classes = [AllowAny]     # 允许所有人访问
-    
+    service = AuthService
+
     def get(self, request):
         return render(request, 'login.html')
 
     def post(self, request):
+        from .serializers import LoginSerializer
+        s = LoginSerializer(data=request.data)
+        if not s.is_valid():
+            return Response({'success': False, 'message': _first_error(s.errors)}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            username = request.data.get('username')
-            try:
-                password = _extract_password(request)
-            except ValueError as e:
-                return Response({'success': False, 'message': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-
-            user = authenticate(request, username=username, password=password)
-            if user:
-                # 生成 JWT token
-                refresh = RefreshToken.for_user(user)
-                return Response({
-                    'success': True,
-                    'user': {
-                        'id': user.id,
-                        'username': user.username,
-                        'email': user.email
-                    },
-                    'access': str(refresh.access_token),
-                    'refresh': str(refresh)
-                })
-            return Response({'success': False, 'message': '用户名或密码错误'}, status=status.HTTP_400_BAD_REQUEST)
+            result = self.service.login(request, s)
         except Exception as e:
             logger.error(f'登录视图报错: {e}')
             return Response({'success': False, 'message': 'internal server error'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        if result is None:
+            return Response({'success': False, 'message': '用户名或密码错误'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'success': True, **result})
 
 
 class LogoutView(APIView):
@@ -184,55 +82,27 @@ class LogoutView(APIView):
 
 class RegisterView(APIView):
     '''注册视图'''
-    
+
     authentication_classes = []     # 关闭所有认证
     permission_classes = [AllowAny]     # 允许所有人访问
+    service = AuthService
 
     def get(self, request):
         return render(request, 'register.html')
 
     def post(self, request):
+        from .serializers import RegisterSerializer
+        s = RegisterSerializer(data=request.data)
+        if not s.is_valid():
+            return Response({'success': False, 'message': _first_error(s.errors)}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            username = request.data.get('username', '').strip()
-            email = request.data.get('email', '').strip()
-            try:
-                password = _extract_password(request)
-                password_confirm = _extract_password(request, field='password_confirm')
-            except ValueError as e:
-                return Response({'success': False, 'message': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-
-            if not username or not email or not password:
-                return Response({'success': False, 'message': '请填写所有必填字段'}, status=status.HTTP_400_BAD_REQUEST)
-
-            if password != password_confirm:
-                return Response({'success': False, 'message': '两次输入的密码不一致'}, status=status.HTTP_400_BAD_REQUEST)
-
-            if User.objects.filter(username=username).exists():
-                return Response({'success': False, 'message': '用户名已被使用'}, status=status.HTTP_409_CONFLICT)
-
-            if User.objects.filter(email=email).exists():
-                return Response({'success': False, 'message': '该邮箱已被注册'}, status=status.HTTP_409_CONFLICT)
-
-            user = User.objects.create_user(
-                username=username,
-                email=email,
-                password=password
-            )
-            user.save()
-
-            login(request, user)
-
-            return Response({
-                'success': True,
-                'user': {
-                    'id': user.id,
-                    'username': user.username,
-                    'email': user.email
-                }
-            })
+            result = self.service.register(request, s)
+        except ValueError as e:
+            return Response({'success': False, 'message': str(e)}, status=status.HTTP_409_CONFLICT)
         except Exception as e:
             logger.error(f'注册视图报错: {e}')
             return Response({'success': False, 'message': 'internal server error'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response({'success': True, **result})
 
 
 class ResetPasswordView(APIView):
@@ -240,37 +110,24 @@ class ResetPasswordView(APIView):
 
     authentication_classes = []     # 关闭所有认证
     permission_classes = [AllowAny]     # 允许所有人访问
+    service = AuthService
 
     def get(self, request):
         return render(request, 'reset_password.html')
 
     def post(self, request):
+        from .serializers import ResetPasswordSerializer
+        s = ResetPasswordSerializer(data=request.data)
+        if not s.is_valid():
+            return Response({'success': False, 'message': _first_error(s.errors)}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            username = request.data.get('username', '').strip()
-            email = request.data.get('email', '').strip()
-            try:
-                password = _extract_password(request)
-                password_confirm = _extract_password(request, field='password_confirm')
-            except ValueError as e:
-                return Response({'success': False, 'message': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-
-            if not username or not email or not password:
-                return Response({'success': False, 'message': '请填写所有必填字段'}, status=status.HTTP_400_BAD_REQUEST)
-
-            if password != password_confirm:
-                return Response({'success': False, 'message': '两次输入的密码不一致'}, status=status.HTTP_400_BAD_REQUEST)
-
-        
-            user = User.objects.get(username=username, email=email)
-            user.set_password(password)
-            user.save()
-
-            return Response({'success': True, 'message': '密码重置成功，请使用新密码登录'})
-        except User.DoesNotExist:
-            return Response({'success': False, 'message': '用户名或邮箱不正确'}, status=status.HTTP_400_BAD_REQUEST)
+            result = self.service.reset_password(s)
+        except ValueError as e:
+            return Response({'success': False, 'message': str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error(f'重置密码失败: {e}')
-            return Response({'success': False, 'message': '用户名或邮箱不正确'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return Response({'success': False, 'message': 'internal server error'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response({'success': True, **result})
 
 
 class ApiRefreshTokenView(APIView):
@@ -278,21 +135,21 @@ class ApiRefreshTokenView(APIView):
 
     authentication_classes = []     # 关闭所有认证
     permission_classes = [AllowAny]     # 允许所有人访问
+    service = AuthService
 
     def post(self, request):
+        from .serializers import RefreshTokenSerializer
+        s = RefreshTokenSerializer(data=request.data)
+        if not s.is_valid():
+            return Response({'success': False, 'message': _first_error(s.errors)}, status=status.HTTP_401_UNAUTHORIZED)
         try:
-            refresh_token = request.data.get('refresh')
-            if not refresh_token:
-                return Response({'success': False, 'message': '缺少 refresh token'}, status=status.HTTP_401_UNAUTHORIZED)
-
-        
-            refresh = RefreshToken(refresh_token)
-            return Response({'success':True, 'access': str(refresh.access_token)})
-        except InvalidToken:
-            return Response({'success': False, 'message': '无效的 refresh token'}, status=status.HTTP_401_UNAUTHORIZED)
+            result = self.service.refresh_token(s)
+        except ValueError as e:
+            return Response({'success': False, 'message': str(e)}, status=status.HTTP_401_UNAUTHORIZED)
         except Exception as e:
             logger.error(f'刷新token失败: {e}')
             return Response({'success': False, 'message': 'internal server error'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response({'success': True, **result})
 
 
 class ApiUserView(APIView):
@@ -300,18 +157,10 @@ class ApiUserView(APIView):
 
     authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated]
+    service = AuthService
 
     def get(self, request):
-        user = request.user
-        return JsonResponse({
-            'success': True,
-            'user': {
-                'id': user.id,
-                'username': user.username,
-                'email': user.email,
-                'has_llm_config': LLMConfig.objects.filter(user=user, is_active=True, test_passed=True).exists()
-            }
-        })
+        return JsonResponse({'success': True, **self.service.get_user_info(request.user)})
 
 # ============ Token Usage Views ============
 
@@ -350,7 +199,23 @@ class ApiTokenUsageStats(APIView):
 
             # 按日期分桶：用一个查询获取所有日志，Python 端分桶
             # 比 4 个独立的 DB 聚合查询高效得多
-            all_logs = TokenUsageLog.objects.filter(user=user)
+            # 仅统计成功调用（D25 / P51：失败记录仍入库备查，但不计入展示）
+            all_logs = TokenUsageLog.objects.filter(user=user, is_success=True)
+
+            # 时间范围（全部 / 今日 / 本周 / 本月）：项目聚合与明细都按该范围收窄。
+            # 明细只取最近 100 条，若「按项目统计」仍在这 100 条上重算，会严重漏计
+            # （全部范围下 12 个项目只剩 2 个），因此聚合必须在数据库端按范围完成。
+            range_key = time_range if time_range in ('today', 'week', 'month') else 'all'
+            range_start_date = {
+                'today': today,
+                'week': start_of_week,
+                'month': start_of_month,
+            }.get(range_key)
+            range_logs = all_logs
+            if range_start_date is not None:
+                range_logs = all_logs.filter(created_at__gte=timezone.make_aware(
+                    datetime.combine(range_start_date, time.min)))
+            range_total = range_logs.count()
             logs_data = list(all_logs.values(
                 'created_at', 'project_id',
                 'input_tokens', 'output_tokens', 'total_tokens',
@@ -408,9 +273,9 @@ class ApiTokenUsageStats(APIView):
                     month_usage['cost'] += float(log['cost'])
                     month_usage['count'] += 1
 
-            # 最近日志：取 100 条最新记录
-            recent_qs = list(all_logs.order_by('-created_at')[:100].values(
-                'created_at', 'task_type', 'project__title',
+            # 最近日志：取该范围内 100 条最新记录，超出部分由 logs_total 告知前端
+            recent_qs = list(range_logs.order_by('-created_at')[:100].values(
+                'created_at', 'task_type', 'project__title', 'project__is_deleted',
                 'input_tokens', 'output_tokens', 'total_tokens',
                 'input_cache_hit_tokens', 'input_cache_miss_tokens', 'cost'
             ))
@@ -418,12 +283,15 @@ class ApiTokenUsageStats(APIView):
                 log['created_at'] = timezone.localtime(log['created_at']).strftime('%Y-%m-%d %H:%M')
                 log['task_type'] = log['task_type'] or 'other'
                 log['project'] = log['project__title'] or '-'
+                # 项目已软删除标记：前端据此把记录归类到「已删除的项目」
+                log['project_is_deleted'] = bool(log.pop('project__is_deleted'))
 
             # 项目统计：数据库端 GROUP BY 聚合，避免 Python 遍历全表
-            project_agg = list(all_logs.filter(
+            # 同样按所选时间范围收窄（range_logs），保证与顶部统计卡片口径一致
+            project_agg = list(range_logs.filter(
                 project__isnull=False
             ).values(
-                'project_id', 'project__title'
+                'project_id', 'project__title', 'project__is_deleted'
             ).annotate(
                 input_tokens=models.Sum('input_tokens'),
                 input_cache_hit_tokens=models.Sum('input_cache_hit_tokens'),
@@ -436,6 +304,7 @@ class ApiTokenUsageStats(APIView):
 
             for p in project_agg:
                 p['project_title'] = p.pop('project__title') or '-'
+                p['project_is_deleted'] = bool(p.pop('project__is_deleted'))
                 p['cost'] = float(p['cost'] or 0)
 
             return JsonResponse({
@@ -446,12 +315,13 @@ class ApiTokenUsageStats(APIView):
                     'month': month_usage,
                     'all': all_usage,
                     'logs': recent_qs,
+                    'logs_total': range_total,
                     'project_stats': project_agg
                 }
             })
         except Exception as e:
             import traceback
-            print(traceback.format_exc())
+            logger.error(f'Token 用量统计失败 [{type(e).__name__}]: {e}\n{traceback.format_exc()}')
             return JsonResponse({'success': False, 'error': str(e)})
 
 
@@ -533,228 +403,121 @@ class LLMConfigView(View):
 
 
 class ApiLLMConfigView(APIView):
-    '''LLM配置API'''
+    '''LLM配置API — RESTful 拆分'''
     authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated]
+    service = LLMConfigService
 
     def get(self, request):
-        configs = LLMConfig.objects.filter(user=request.user)
-        task_configs = UserLLMConfig.objects.filter(user=request.user)
-
-        configs_data = []
-        for config in configs:
-            configs_data.append({
-                'id': config.id,
-                'name': config.name,
-                'provider': config.provider,
-                'model_name': config.model_name,
-                'temperature': config.temperature,
-                'max_tokens': config.max_tokens,
-                'is_default': config.is_default,
-                'is_active': getattr(config, 'is_active', True),
-                'base_url': config.base_url,
-                'input_price': config.input_price,
-                'output_price': config.output_price,
-                'cache_hit_price': config.cache_hit_price
-            })
-
-        task_configs_data = []
-        for tc in task_configs:
-            task_configs_data.append({
-                'task_type': tc.task_type,
-                'llm_config_id': tc.llm_config_id,
-                'temperature': tc.temperature,
-                'max_tokens': tc.max_tokens
-            })
-
-        # 返回分组场景配置，供前端展示所有场景（含未配置的）
-        from agent.llm_scenes import get_grouped_scenes
-        grouped_scenes = get_grouped_scenes()
-
-        return JsonResponse({
-            'success': True,
-            'configs': configs_data,
-            'task_configs': task_configs_data,
-            'grouped_scenes': grouped_scenes,
-            'provider_choices': LLMConfig.PROVIDER_CHOICES,
-            'task_choices': UserLLMConfig.TASK_CHOICES
-        })
+        """获取所有配置 + 场景 + 服务商预设"""
+        return JsonResponse({'success': True, **self.service.get_all(request.user)})
 
     def post(self, request):
+        """创建 LLM 配置"""
+        from rest_framework import serializers as drf_serializers
+        from .serializers import LLMConfigSerializer
+        s = LLMConfigSerializer(data=request.data)
+        if not s.is_valid():
+            return JsonResponse({'success': False, 'message': _first_error(s.errors)})
         try:
-            action = request.data.get('action')
+            result = self.service.create(request.user, s)
+        except (ValueError, drf_serializers.ValidationError) as e:
+            return JsonResponse({'success': False, 'message': _first_error(e.detail) if hasattr(e, 'detail') else str(e)})
+        return JsonResponse(result)
 
-            if action == 'create':
-                name = request.data.get('name')
-                provider = request.data.get('provider')
-                api_key = request.data.get('api_key')
-                base_url = request.data.get('base_url', '')
-                model_name = request.data.get('model_name')
-                temperature = float(request.data.get('temperature', 0.7))
-                max_tokens = int(request.data.get('max_tokens', 4096))
-                input_price = float(request.data.get('input_price', 0))
-                output_price = float(request.data.get('output_price', 0))
-                cache_hit_price = float(request.data.get('cache_hit_price', 0))
-                is_default = request.data.get('is_default') == True or request.data.get('is_default') == 'true'
+    def put(self, request):
+        """更新 LLM 配置"""
+        from rest_framework import serializers as drf_serializers
+        from .serializers import LLMConfigSerializer
+        s = LLMConfigSerializer(data=request.data)
+        if not s.is_valid():
+            return JsonResponse({'success': False, 'message': _first_error(s.errors)})
+        try:
+            result = self.service.update(request.user, s)
+        except (ValueError, drf_serializers.ValidationError) as e:
+            return JsonResponse({'success': False, 'message': _first_error(e.detail) if hasattr(e, 'detail') else str(e)})
+        return JsonResponse(result)
 
-                # 首次添加自动设为默认
-                if not LLMConfig.objects.filter(user=request.user).exists():
-                    is_default = True
+    def delete(self, request):
+        """删除 LLM 配置"""
+        from .serializers import LLMConfigDeleteSerializer
+        s = LLMConfigDeleteSerializer(data=request.data)
+        if not s.is_valid():
+            return JsonResponse({'success': False, 'message': _first_error(s.errors)})
+        return JsonResponse(self.service.delete(request.user, s.validated_data['config_id']))
 
-                if is_default:
-                    LLMConfig.objects.filter(user=request.user, is_default=True).update(is_default=False)
 
-                config = LLMConfig.objects.create(
-                    user=request.user,
-                    name=name,
-                    provider=provider,
-                    model_name=model_name,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    input_price=input_price,
-                    output_price=output_price,
-                    cache_hit_price=cache_hit_price,
-                    is_default=is_default
-                )
-                if base_url:
-                    config.base_url = base_url
-                config.set_api_key(api_key)
-                config.save()
+def _first_error(errors: dict) -> str:
+    """从序列化器错误字典中提取第一条错误信息"""
+    for field, msgs in errors.items():
+        if isinstance(msgs, list):
+            return str(msgs[0])
+        return str(msgs)
+    return '参数校验失败'
 
-                # 同步到 default 任务场景
-                if is_default:
-                    sync_default_task_config(request.user, config)
 
-                return JsonResponse({'success': True, 'config_id': config.id})
+class ApiLLMConfigToggleView(APIView):
+    """启用/停用 LLM 配置"""
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+    service = LLMConfigService
 
-            elif action == 'set_task':
-                task_type = request.data.get('task_type')
-                config_id = request.data.get('config_id')
+    def post(self, request):
+        from .serializers import LLMConfigToggleSerializer
+        s = LLMConfigToggleSerializer(data=request.data)
+        if not s.is_valid():
+            return JsonResponse({'success': False, 'message': _first_error(s.errors)})
+        return JsonResponse(self.service.toggle(request.user, s.validated_data['config_id'], s.validated_data['is_active']))
 
-                temperature = request.data.get('temperature')
-                max_tokens = request.data.get('max_tokens')
 
-                defaults = {'llm_config_id': config_id}
-                # null/空字符串 → 存 None，表示继承场景默认
-                if temperature is not None and temperature != '':
-                    defaults['temperature'] = float(temperature)
-                else:
-                    defaults['temperature'] = None
-                if max_tokens is not None and max_tokens != '':
-                    defaults['max_tokens'] = int(max_tokens)
-                else:
-                    defaults['max_tokens'] = None
+class ApiLLMConfigTestView(APIView):
+    """测试已保存配置的连通性"""
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+    service = LLMConfigService
 
-                task_config, created = UserLLMConfig.objects.update_or_create(
-                    user=request.user,
-                    task_type=task_type,
-                    defaults=defaults
-                )
+    def post(self, request):
+        from .serializers import LLMConfigTestSerializer
+        s = LLMConfigTestSerializer(data=request.data)
+        if not s.is_valid():
+            return JsonResponse({'success': False, 'message': _first_error(s.errors)})
+        return JsonResponse(self.service.test_existing(request.user, s.validated_data['config_id']))
 
-                # default 任务场景与默认模型配置双向同步
-                if task_type == 'default' and config_id:
-                    LLMConfig.objects.filter(user=request.user, is_default=True).exclude(pk=config_id).update(is_default=False)
-                    LLMConfig.objects.filter(pk=config_id, user=request.user).update(is_default=True)
 
-                return JsonResponse({'success': True})
+class ApiLLMConfigTestParamsView(APIView):
+    """用表单参数测试连通性（未保存）"""
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+    service = LLMConfigService
 
-            elif action == 'delete':
-                config_id = request.data.get('config_id')
-                config = LLMConfig.objects.get(pk=config_id, user=request.user)
-                was_default = config.is_default
-                config.delete()
-                if was_default:
-                    clear_default_task_config(request.user)
-                return JsonResponse({'success': True})
+    def post(self, request):
+        from rest_framework import serializers as drf_serializers
+        from .serializers import LLMConfigTestParamsSerializer
+        s = LLMConfigTestParamsSerializer(data=request.data)
+        if not s.is_valid():
+            return JsonResponse({'success': False, 'message': _first_error(s.errors)})
+        try:
+            result = self.service.test_params(request.user, s.validated_data)
+        except (ValueError, drf_serializers.ValidationError) as e:
+            return JsonResponse({'success': False, 'message': _first_error(e.detail) if hasattr(e, 'detail') else str(e)})
+        return JsonResponse(result)
 
-            elif action == 'toggle_active':
-                config_id = request.data.get('config_id')
-                is_active = request.data.get('is_active')
-                config = LLMConfig.objects.get(pk=config_id, user=request.user)
-                config.is_active = is_active
-                config.save()
-                # 如果停用的是默认配置，清除 default 任务场景绑定
-                if config.is_default and not is_active:
-                    clear_default_task_config(request.user)
-                return JsonResponse({'success': True})
 
-            elif action == 'test_connection':
-                config_id = request.data.get('config_id')
-                try:
-                    config = LLMConfig.objects.get(pk=config_id, user=request.user)
-                    api_key = config.get_api_key()
-                    if not api_key:
-                        return JsonResponse({'success': False, 'message': '未配置API密钥'})
-                    success, message = _test_llm_connection(api_key, config.base_url, config.model_name)
-                    if success:
-                        config.test_passed = True
-                        config.save(update_fields=['test_passed'])
-                    return JsonResponse({'success': success, 'message': message})
-                except LLMConfig.DoesNotExist:
-                    return JsonResponse({'success': False, 'message': '配置不存在'})
+class ApiLLMTaskConfigView(APIView):
+    """设置场景任务配置"""
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [IsAuthenticated]
+    service = LLMConfigService
 
-            elif action == 'test_connection_params':
-                # 弹窗中测试：使用表单参数而非已保存配置
-                api_key = request.data.get('api_key', '')
-                base_url = request.data.get('base_url', '')
-                model_name = request.data.get('model_name', '')
-                if not api_key:
-                    return JsonResponse({'success': False, 'message': '请先填写API密钥'})
-                if not model_name:
-                    return JsonResponse({'success': False, 'message': '请先填写模型名称'})
-                success, message = _test_llm_connection(api_key, base_url, model_name)
-                return JsonResponse({'success': success, 'message': message})
-
-            elif action == 'update':
-                config_id = request.data.get('config_id')
-                config = LLMConfig.objects.get(pk=config_id, user=request.user)
-
-                name = request.data.get('name')
-                provider = request.data.get('provider')
-                api_key = request.data.get('api_key')
-                base_url = request.data.get('base_url', '')
-                model_name = request.data.get('model_name')
-                temperature = float(request.data.get('temperature', 0.7))
-                max_tokens = int(request.data.get('max_tokens', 4096))
-                input_price = float(request.data.get('input_price', 0))
-                output_price = float(request.data.get('output_price', 0))
-                cache_hit_price = float(request.data.get('cache_hit_price', 0))
-                is_default = request.data.get('is_default') == True or request.data.get('is_default') == 'true'
-
-                if is_default:
-                    LLMConfig.objects.filter(user=request.user, is_default=True).update(is_default=False)
-
-                config.name = name
-                config.provider = provider
-                config.model_name = model_name
-                config.temperature = temperature
-                config.max_tokens = max_tokens
-                config.input_price = input_price
-                config.output_price = output_price
-                config.cache_hit_price = cache_hit_price
-                config.is_default = is_default
-                config.base_url = base_url
-
-                if api_key:
-                    config.set_api_key(api_key)
-                    # API 密钥变更后需要重新测试
-                    config.test_passed = False
-
-                config.save()
-
-                # 同步到 default 任务场景
-                if is_default:
-                    sync_default_task_config(request.user, config)
-                elif not LLMConfig.objects.filter(user=request.user, is_default=True).exists():
-                    clear_default_task_config(request.user)
-
-                return JsonResponse({'success': True})
-
-            return JsonResponse({'success': False, 'message': '无效的操作'})
-        except Exception as e:
-            import traceback
-            traceback.print_exc()
-            return JsonResponse({'success': False, 'error': str(e)})
+    def post(self, request):
+        from .serializers import LLMTaskConfigSerializer
+        s = LLMTaskConfigSerializer(data=request.data)
+        if not s.is_valid():
+            return JsonResponse({'success': False, 'message': _first_error(s.errors)})
+        result = self.service.set_task(request.user, s.validated_data)
+        if not result.get('success'):
+            return JsonResponse(result, status=400)
+        return JsonResponse(result)
 
 
 def _test_embedding_api(api_key, base_url, model):
@@ -989,8 +752,10 @@ class ApiEmbeddingConfigView(APIView):
                 if api_key and base_url and model:
                     success, msg = _test_embedding_api(api_key, base_url, model)
                     results['api'] = {'success': success, 'message': msg}
+                elif not api_key:
+                    results['api'] = {'success': False, 'message': '缺少 API 密钥，请填写后再测试（留空则使用已保存的密钥）'}
                 else:
-                    results['api'] = {'success': False, 'message': '缺少 API 配置参数'}
+                    results['api'] = {'success': False, 'message': '缺少 API 地址或模型名称'}
 
             if mode in ('docker_only', 'docker_first', 'api_first'):
                 if docker_url:
@@ -1044,8 +809,10 @@ class ApiEmbeddingConfigView(APIView):
                 if api_key and base_url and model:
                     success, msg = _test_rerank_api(api_key, base_url, model)
                     results['api'] = {'success': success, 'message': msg}
+                elif not api_key:
+                    results['api'] = {'success': False, 'message': '缺少 API 密钥，请填写后再测试（留空则使用已保存的密钥）'}
                 else:
-                    results['api'] = {'success': False, 'message': '缺少 API 配置参数'}
+                    results['api'] = {'success': False, 'message': '缺少 API 地址或模型名称'}
 
             if mode in ('docker_only', 'docker_first', 'api_first'):
                 if docker_url:

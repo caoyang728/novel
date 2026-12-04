@@ -25,6 +25,9 @@ urlpatterns = [
     # 章节路由
     path('', include('apps.chapter.urls')),
 
+    # 生成任务路由（状态 / 停止 / 重新发起，章节与卷共用）
+    path('', include('apps.generation.urls')),
+
     # 世界观路由
     path('', include('apps.worldview.urls')),
 
@@ -36,6 +39,12 @@ urlpatterns = [
 
     # 图谱路由
     path('', include('apps.graph.urls')),
+
+    # 提示词工作台路由（注册表 + 优化）
+    path('', include('apps.prompt.urls')),
+
+    # LLM 域路由（失败分析 + 服务商预设）
+    path('', include('apps.llm.urls')),
 ]
 
 # 静态页面路由

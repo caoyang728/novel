@@ -2,13 +2,18 @@
 消息历史滚动压缩模块。
 使用 LLM 按时间远近逐层压缩：越远的消息权重越低、细节越少，越新的保留越完整。
 通用设计，适用于各类对话场景。
+
+[弃用] 全仓无任何调用方（P25 已确认死代码）。按 D3 加 `remove_` 前缀保留实现以备排查，
+      后续版本将删除；如恢复使用应改走 `agent/llm_client.py::LLMClient`。
 """
 
 from langchain_core.prompts import ChatPromptTemplate
 
 
-def compress_history(messages, llm, keep_full=10):
-    """滚动压缩历史消息。
+def remove_compress_history(messages, llm, keep_full=10):
+    """[弃用] 后续版本将删除。
+
+    滚动压缩历史消息。
 
     最近 keep_full 组完整保留 → 更早的由 LLM 按远近分层压缩，一次调用完成。
     权重递减：较新对话保留更多细节，较老对话仅保留关键要点。

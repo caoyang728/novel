@@ -6,7 +6,8 @@ import { api } from './request'
 
 export const characterApi = {
   // 角色列表（含已删除，is_deleted 标记）
-  list: (projectId) => api.get(`/api/projects/${projectId}/characters/`),
+  // params 可带 `volume_version_id`：下游角色按卷版本隔离（见 plan-volume-version-tree.md）
+  list: (projectId, params) => api.get(`/api/projects/${projectId}/characters/`, { params }),
 
   // 创建角色
   create: (projectId, data) => api.post(`/api/projects/${projectId}/characters/`, data),
@@ -43,11 +44,13 @@ export const characterApi = {
   getRelationshipTypes: (projectId) => api.get(`/api/projects/${projectId}/characters/relationship-types/`),
 
   // 从大纲生成角色候选
-  generateFromOutline: (projectId, data) =>
+  // remove: 组件走手写 URL 绕过，无引用；2026-09-26 软删除标记
+  removeGenerateFromOutline: (projectId, data) =>
     api.post(`/api/projects/${projectId}/characters/generate-from-outline/`, data),
 
   // 从卷生成角色候选
-  generateFromVolume: (projectId, data) =>
+  // remove: 组件走手写 URL 绕过，无引用；2026-09-26 软删除标记
+  removeGenerateFromVolume: (projectId, data) =>
     api.post(`/api/projects/${projectId}/characters/generate-from-volume/`, data),
 
   // 批量确认创建角色

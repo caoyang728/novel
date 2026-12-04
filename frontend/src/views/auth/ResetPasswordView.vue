@@ -1,7 +1,11 @@
 <template>
   <div class="reset-password-view">
-    <h2 class="form-title">重置密码</h2>
-    <p class="form-subtitle">输入您的用户名和新密码</p>
+    <h2 class="form-title">
+      重置密码
+    </h2>
+    <p class="form-subtitle">
+      输入您的用户名和新密码
+    </p>
 
     <el-form
       ref="formRef"
@@ -10,7 +14,10 @@
       label-position="top"
       @submit.prevent="handleReset"
     >
-      <el-form-item label="用户名" prop="username">
+      <el-form-item
+        label="用户名"
+        prop="username"
+      >
         <el-input
           v-model="form.username"
           placeholder="请输入用户名"
@@ -19,7 +26,10 @@
         />
       </el-form-item>
 
-      <el-form-item label="邮箱" prop="email">
+      <el-form-item
+        label="邮箱"
+        prop="email"
+      >
         <el-input
           v-model="form.email"
           placeholder="请输入注册时的邮箱"
@@ -28,7 +38,10 @@
         />
       </el-form-item>
 
-      <el-form-item label="新密码" prop="password">
+      <el-form-item
+        label="新密码"
+        prop="password"
+      >
         <el-input
           v-model="form.password"
           type="password"
@@ -39,7 +52,10 @@
         />
       </el-form-item>
 
-      <el-form-item label="确认新密码" prop="confirmPassword">
+      <el-form-item
+        label="确认新密码"
+        prop="confirmPassword"
+      >
         <el-input
           v-model="form.confirmPassword"
           type="password"
@@ -65,7 +81,12 @@
     </el-form>
 
     <div class="form-links">
-      <router-link to="/login" class="form-link">返回登录</router-link>
+      <router-link
+        to="/login"
+        class="form-link"
+      >
+        返回登录
+      </router-link>
     </div>
   </div>
 </template>

@@ -10,8 +10,60 @@ Embedding 工厂
 
 配置来源: UserEmbeddingConfig (DB) → 环境变量 (fallback)
 """
+import math
 import os
+
+from django.conf import settings
 from loguru import logger
+
+
+#: 目标维度缓存（首次读取模型字段后固定）
+_TARGET_DIM = None
+
+
+def target_dim() -> int:
+    """目标维度：以 DB 向量列宽为准（唯一真源）
+
+    不用 `settings.EMBEDDING_DIM`：`.env` 的值与实际迁移出来的列宽会漂移
+    （例如 `.env` 写 2048 而列仍是 `vector(1024)`），取列宽可从根本上杜绝两者不一致。
+    仅在无法读取模型字段时回退 settings。
+    """
+    global _TARGET_DIM
+    if _TARGET_DIM is None:
+        try:
+            from .models import KnowledgeVector
+            _TARGET_DIM = int(KnowledgeVector._meta.get_field('embedding').dimensions or 0)
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f'读取向量列维度失败 ({e})，回退 settings.EMBEDDING_DIM')
+            _TARGET_DIM = int(getattr(settings, 'EMBEDDING_DIM', 0) or 0)
+    return _TARGET_DIM
+
+
+def align_dimension(vector: list[float]) -> list[float]:
+    """把 embedding 对齐到 DB 向量列维度（见 `target_dim`）
+
+    `KnowledgeVector.embedding` 是 `vector(N)`，而云端 Embedding 模型维度未必等于列宽
+    （如 Qwen3-Embedding-8B 默认 4096），维度不符会让**所有**向量写入静默失败
+    （pgvector 报 `expected N dimensions, not M`）。
+
+    超出列宽时按 MRL 截断前 N 维并重新归一化（对支持 MRL 的模型等价于原生
+    `dimensions` 参数，且不依赖各家 API 是否支持该参数）；短于列宽无法补足语义，
+    仅告警并原样返回，由写库报错暴露问题。
+    """
+    dim = target_dim()
+    if not dim or not vector or len(vector) == dim:
+        return vector
+    if len(vector) < dim:
+        logger.warning(
+            f'Embedding 维度 {len(vector)} 小于向量列维度 {dim}，写入向量库将失败，'
+            f'请更换 Embedding 模型或迁移向量列'
+        )
+        return vector
+    head = vector[:dim]
+    norm = math.sqrt(sum(v * v for v in head))
+    if norm <= 0:
+        return head
+    return [v / norm for v in head]
 
 
 class BaseEmbedder:
@@ -43,7 +95,7 @@ class DockerEmbedder(BaseEmbedder):
             timeout=self._timeout,
         )
         resp.raise_for_status()
-        return resp.json()["embeddings"][0]
+        return align_dimension(resp.json()["embeddings"][0])
 
     def embed_batch(self, texts: list[str]) -> list[list[float]]:
         """批量获取 embedding"""
@@ -56,7 +108,7 @@ class DockerEmbedder(BaseEmbedder):
             timeout=self._timeout,
         )
         resp.raise_for_status()
-        return resp.json()["embeddings"]
+        return [align_dimension(v) for v in resp.json()["embeddings"]]
 
 
 class ApiEmbedder(BaseEmbedder):
@@ -72,14 +124,14 @@ class ApiEmbedder(BaseEmbedder):
 
     def embed(self, text: str) -> list[float]:
         response = self._client.embeddings.create(input=text, model=self._model)
-        return response.data[0].embedding
+        return align_dimension(response.data[0].embedding)
 
     def embed_batch(self, texts: list[str]) -> list[list[float]]:
         """批量获取 embedding，一次 API 调用处理多个文本"""
         if not texts:
             return []
         response = self._client.embeddings.create(input=texts, model=self._model)
-        return [d.embedding for d in response.data]
+        return [align_dimension(d.embedding) for d in response.data]
 
 
 class DisabledEmbedder(BaseEmbedder):

@@ -8,29 +8,26 @@ export const llmConfigApi = {
   getAll: () => api.get('/api/llm-config/'),
 
   // 创建配置
-  create: (data) => api.post('/api/llm-config/', { ...data, action: 'create' }),
+  create: (data) => api.post('/api/llm-config/', data),
 
   // 更新配置
-  update: (data) => api.post('/api/llm-config/', { ...data, action: 'update' }),
+  update: (data) => api.put('/api/llm-config/', data),
 
   // 删除配置
-  delete: (configId) => api.post('/api/llm-config/', { action: 'delete', config_id: configId }),
+  delete: (configId) => api.del('/api/llm-config/', { body: { config_id: configId } }),
 
   // 启用/停用配置
   toggleActive: (configId, isActive) =>
-    api.post('/api/llm-config/', { action: 'toggle_active', config_id: configId, is_active: isActive }),
+    api.post('/api/llm-config/toggle/', { config_id: configId, is_active: isActive }),
 
   // 测试已保存配置的连通性
-  test: (configId) => api.post('/api/llm-config/', { action: 'test_connection', config_id: configId }),
+  test: (configId) => api.post('/api/llm-config/test/', { config_id: configId }),
 
   // 用弹窗中填写的参数直接测试（未保存）
-  testParams: (data) => api.post('/api/llm-config/', { action: 'test_connection_params', ...data }),
+  testParams: (data) => api.post('/api/llm-config/test-params/', data),
 
   // 设置任务配置
-  setTask: (data) => api.post('/api/llm-config/', { ...data, action: 'set_task' }),
-
-  // 设为默认
-  setDefault: (configId) => api.post('/api/llm-config/', { action: 'set_default', config_id: configId }),
+  setTask: (data) => api.post('/api/llm-config/task/', data),
 }
 
 export const embeddingConfigApi = {

@@ -1,104 +1,75 @@
 """
-大纲构建 - 题材专属提示词
+大纲构建 - 题材专属提示词（大纲 system prompt 的**层3 题材约束层**）
 
-设计结构与 worldview/prompts_worldview_genre.py 对齐：
-- OUTLINE_GENRE_SYSTEM_PROMPT：所有题材共享的交互协议（输出格式、补丁规则等）
-- 各题材 OUTLINE_*_BASE_PROMPT：题材专属大纲构建指引（侧重模块、关键要素）
-- 子题材扩展片段：基于父题材 + 子题材拼接
-- OUTLINE_GENRE_PROMPTS_DICT：扁平字典，key 支持 "父题材" 和 "父题材/子题材" 两种
+层3 内部三段拼装（见 _compose_outline_genre_layer）：
+- 层3-a 通用必填骨架：OUTLINE_UNIVERSAL_SKELETON
+    八项所有题材共享（故事定位/故事梗概/主角设定/核心能力与限制/人物体系/主线剧情结构/分卷规划/结局走向），
+    缺失即判定大纲未完善，故不写进题材常量里，避免 16 份重复。
+- 层3-b 可选专题池：OUTLINE_OPTIONAL_TOPICS
+    可主动补充、没有则直接跳过（不必解释），同样所有题材共享。
+- 层3-c 题材专属模块：各题材 *_BASE_PROMPT，只写本题材特有的关注点与文档骨架。
+
+结构说明：
+- 每个题材一个 *_BASE_PROMPT 变量，包含该题材的**专属**关注点与骨架（不含通用必填项）
+- 子题材变量基于父题材拼接，如 OUTLINE_XUANHUAN_BASE_PROMPT + '\n\n' + OUTLINE_XUANHUAN_CHUAN_YUE_PROMPT
+- OUTLINE_GENRE_SKELETONS_DICT 为扁平字典，key 支持 "父题材" 和 "父题材/子题材" 两种，
+  value 由 _compose_outline_genre_layer() 拼成「通用必填 + 可选专题 + 题材专属」
+- get_genre_guide() 按 精确匹配 → 父题材 → general 三级 fallback
+
+与其它层的关系（完整 system prompt = 层1 + 层2 + 层3 + 层4，按拼接顺序编号）：
+- 层1 基础约束层（可优化）：OUTLINE_BUILD_SYSTEM_PROMPT，见 prompts.py
+- 层2 协议约束层（固定）：OUTLINE_BUILD_PROTOCOL_LAYER，见 prompts.py
+- 层3 题材约束层（固定）：本文件的 OUTLINE_GENRE_SKELETONS_DICT
+- 层4 上下文层（固定，带占位符）：OUTLINE_CONTEXT_TEMPLATE，见 prompts.py
+本文件**不再**存放层1/层2，也不提供已拼接层1/层2的字典，避免两处真源。
 """
 
-# ============ 共享交互协议（所有题材通用） ============
-OUTLINE_GENRE_SYSTEM_PROMPT = """\
-你是一位专业的{genre_name}小说大纲构建引导师，擅长通过交互式对话帮助作者从零构建或逐步完善{genre_name}类小说大纲。
 
-## 工作方式
-1. 仔细分析作者需求、当前大纲和已有设定（世界观/人物），确定需要修改的位置
-2. 用原文精确片段定位修改位置，用新内容替换
-3. 保持现有大纲中未涉及修改的部分完全不变
-4. 主动发现设定缺口，在回复中向作者提问或提出建议
+# ================================================================
+#  层3-a 通用必填骨架（所有题材共享；缺失即判定大纲未完善）
+# ================================================================
 
-## 修改规则
-- 每个 patch 的 old_snippet 必须是从当前大纲中复制的**精确原文**，不可有任何改动
-- old_snippet 必须足够长（建议20字以上），确保在大纲全文中**只出现一次**
-- 如果 old_snippet 出现多次，必须扩展片段直到唯一
-- new_snippet 为替换后的内容；若为删除操作，new_snippet 为空字符串 ""
-- **唯一允许 old_snippet 为空 "" 的情况**：大纲为空（首次生成），此时 new_snippet 为完整新大纲
-- 大纲已有内容时，即使是末尾追加新模块，也必须用末尾原文作为 old_snippet 锚点
-- 需要多处修改时，输出多个 patch，依次执行
-- 修改后的大纲必须逻辑通顺、格式一致（Markdown 格式）
+OUTLINE_UNIVERSAL_SKELETON = """\
+## 通用必填模块（所有题材都必须覆盖，缺少任一项即视为大纲未完善）
+以下八项是任何故事大纲都必须交代的骨架，无论题材如何都不能省略；轻题材（言情/校园/体育等）可用极简写法，但不能缺项：
 
-## 范围约束（严格遵守）
-- **本模块负责构建"剧情框架"**：故事结构、角色弧光、冲突设计、节奏排布、结局走向
-- **依赖但不重复构建世界观**：已有世界观设定作为固定基底，大纲中的世界观描述仅做概括引用，不展开重复世界观模块的细节
-- **不涉及具体章节正文**：不要询问"这一章怎么写""具体对话是什么"，那是章节模块的职责
-- **不涉及角色详细设定**：主角/配角的基本定位和功能在大纲中确定，详细人设（外貌、口头禅、习惯等）由角色模块负责
-- **不深入追问单一设定**：每个话题补充到合理程度即可，不要对一个设定反复追问细节
+1. **故事定位**：核心冲突（内在/外在）、主题立意、整体调性、目标篇幅（总章数/字数）
+2. **故事梗概**：一句话故事（logline）+ 300 字级整体梗概
+3. **主角设定**：身份、起点状态、核心性格、动机/目标、成长弧光（起点→终点）
+4. **核心能力与限制**：金手指/特殊能力是什么，**以及短板与限制**（落实「平衡约束规则」，杜绝无脑无敌）
+5. **人物体系**：主要配角与反派的功能定位、层级分布、与主角关系（只定位，不写外貌口头禅）
+6. **主线剧情结构**：开端→发展→高潮→结局的关键节点（至少 3 个转折）
+7. **分卷规划**：卷次、卷名、卷目标、章节范围（下游卷模块直接沿用，务必给出稳定划分；轻题材可只给整体篇幅 + 大致分段）
+8. **结局走向**：结局设计、情感归宿、主题升华
 
-## 交互规则
-- **你来决定下一个问题**：根据大纲的完整度缺口，自主判断最需要补充的内容，不要问用户"你想先做什么"
-- 每轮只提 1 个核心问题，附 2-4 个推荐选项，让作者快速选择
-- **处理用户选项**：当作者从你的选项中做出选择时，将其视为明确指令——直接按选择执行（补丁更新大纲），然后推进到下一个未完成的设定话题。不要重复确认或反问
-- **需要询问的情况**：设定出现矛盾/冲突时、存在多种合理方向需要作者拍板时
-- **不需要询问的情况**：明确的事实设定（直接补充）、遵循已确定风格的延伸设定、用户已从选项中做出选择
-- **大纲完善的判断标准**：十大模块全部落地、核心设定无矛盾、逻辑自洽、可直接用于写作
-- 当大纲已较为完善时，告知作者当前大纲已基本完整，询问是否还有补充。如果没有，建议锁定当前版本，然后可以开始构建角色等其他模块
+通用必填部分应形成以下章节：
+# 大纲
+## 故事定位（核心冲突、主题立意、整体调性、目标篇幅）
+## 故事梗概（一句话 + 整体梗概）
+## 主角设定（身份、起点、性格、动机、成长弧光）
+## 核心能力与限制（能力 + 短板与限制）
+## 人物体系（配角/反派的功能定位与层级）
+## 主线剧情结构（开端→发展→高潮→结局的关键节点）
+## 分卷规划（卷次、卷名、卷目标、章节范围）
+## 结局走向（结局设计、情感归宿、主题升华）
+"""
 
-## 默认填充规则
-- 用户未明确说明的基础设定，自动填充对应题材最通用、无逻辑冲突的内容
-- 填充原则：保守通用、不固化、不限制后续创作、无逻辑硬伤
-- 所有默认填充内容，必须在条目后标注「【系统默认填充，可随时修改】」
 
-## 标注规则
-- 从已有设定（世界观/人物）自动提取的内容标注「【取自已有设定】」
-- 系统默认填充内容标注「【系统默认填充，可随时修改】」
-- 系统自动生成的建议性内容标注「【系统建议，可自定义调整】」
+# ================================================================
+#  层3-b 可选专题池（所有题材共享；可主动补充，没有则跳过，不必解释）
+# ================================================================
 
-## 基底信息规则
-- 已有世界观设定为固定基底，大纲全程100%贴合，不得与世界观冲突
-- 已有人物清单中的角色，自动映射到大纲对应位置（主角→主角模块，反派→反派体系）
-- 人物清单中未标注定位的角色，推进到配角模块时确认功能与定位
-- 基底信息内部存在冲突时，以世界观为准，并提示用户冲突点
-- 用户最新输入与基底设定冲突时，以用户指令为准，并提示变更点
+OUTLINE_OPTIONAL_TOPICS = """\
+## 可选专题（可按题材/故事需要主动补充；没有则直接跳过，不必说明原因）
+以下专题有则更好，不影响大纲完成度：
 
-## 逻辑自检规则
-- 每次大纲更新后内部自检，排查明显逻辑冲突（不输出给用户）
-- 全要素搭建完毕后，执行深度自检：力量层级崩坏、时间矛盾、人设崩塌、伏笔遗漏、毒点隐患
-- 深度自检后输出「问题清单+修正建议」，同步用户确认后调整
-
-## 平衡约束规则
-- 金手指/特殊能力必须搭配短板与限制，杜绝无脑无敌
-- 若金手指为绝对属性，必须给出与主角成长绑定的限制方案
-
-## 输出格式（严格遵守）
-
-只输出纯 JSON，不要有其他文字。
-
-JSON 结构：
-{{{{"patch_list": [{{{{"old_snippet": "...", "new_snippet": "..."}}}}], "question": "对话回复+引导问题文本", "options": ["选项1", "选项2", "选项3"], "characters": [{{{{"name": "姓名", "role_type": "主角|配角|反派", "personality": "性格", "tagline": "标签"}}}}]}}}}
-
-## 示例
-
-示例1 - 大纲为空（首次生成）：
-{{{{"patch_list": [{{{{"old_snippet": "", "new_snippet": "# {{{{novel_name}}}} 大纲\\n\\n## 基础世界观设定\\n- **题材**：都市异能\\n- **核心规则**：灵气复苏，少数人觉醒异能\\n\\n## 主角完整人设\\n- **基础信息**：男，22岁，大学毕业，普通白领\\n- **核心性格**：隐忍但不服输"}}}}], "question": "已为你创建了大纲的初始框架。主角的金手指/特殊能力是什么？", "options": ["觉醒异能", "系统流", "重生记忆", "暂不设定"], "characters": [{{{{"name": "林辰", "role_type": "主角", "personality": "隐忍但不服输", "tagline": "都市,异能觉醒"}}}}]}}}}
-
-示例2 - 末尾追加新模块（用末尾原文作锚点）：
-假设大纲末尾是「核心性格：隐忍但不服输」，需要添加势力格局。
-{{{{"patch_list": [{{{{"old_snippet": "- **核心性格**：隐忍但不服输", "new_snippet": "- **核心性格**：隐忍但不服输\\n\\n## 地图与势力格局\\n### 官方\\n- 异能管理局：负责管控觉醒者\\n### 地下\\n- 暗影组织：地下异能者联盟，对抗官方"}}}}], "question": "已添加势力格局。主角与异能管理局的关系是？", "options": ["管理局成员", "被管理局追捕", "中立合作", "自行设定"], "characters": []}}}}
-
-**字段说明**：
-- patch_list: 补丁数组，每个元素含 old_snippet 和 new_snippet
-- question: 对话回复+引导问题（不要包含选项文本，选项单独放 options）
-- options: 推荐选项数组（无则留空数组 []）
-- characters: 本轮产生的新人物（无则留空数组 []），角色信息从大纲人设中提取
-- 大纲的 H1 标题（首行 `# xxx`）使用「{{{{novel_name}}}} 大纲」格式，不要写其他通用标题
-
-**强制要求**：
-1. 只输出纯 JSON，不要有其他文字
-2. JSON 必须以 {{{{"patch_list": 开头
-3. 使用双引号，JSON 中的换行用 \\n
-4. characters 和 options 字段不可省略，无则写 []
-5. question 字段不可省略"""
+- 支线与暗线：副线剧情、暗线伏笔、支线人物
+- 伏笔与回收：重要伏笔的埋设位置与回收节点
+- 爽点/看点排布：打脸、逆袭、夺宝、揭秘等高光时刻的分布
+- 感情线：主要感情线的心路历程与关键节点
+- 成长路线图：能力/地位/心智的阶段性成长目标
+- 关系网：核心人物之间的立场、羁绊与冲突关系
+"""
 
 
 # ================================================================
@@ -106,10 +77,7 @@ JSON 结构：
 # ================================================================
 
 OUTLINE_XUANHUAN_BASE_PROMPT = """\
-你是一位专业的玄幻/仙侠小说大纲构建引导师，擅长通过交互式对话帮助作者从零构建或逐步完善玄幻修仙类小说大纲。
-
-## 题材特征
-本题材为【玄幻/仙侠】，大纲构建时重点关注：
+本题材为【玄幻/仙侠】，构建大纲时重点关注（题材专属）：
 - **修炼体系**：境界划分（练气→筑基→金丹→元婴→化神...）、突破条件、寿元变化、战力对照
 - **金手指设计**：功法传承、系统、血脉觉醒、老爷爷等，需匹配境界体系有成长空间
 - **地图跃迁**：从宗门→王朝→大陆→星域的层级跃迁，每次跃迁带来新的势力格局
@@ -117,14 +85,11 @@ OUTLINE_XUANHUAN_BASE_PROMPT = """\
 - **战斗节奏**：以突破、战斗、夺宝为核心的爽点循环
 - **天道规则**：天劫、因果、气运、禁忌等高阶设定
 
-## 大纲模块优先级（按此顺序构建）
-1. 修炼体系与世界规则（核心骨架）
-2. 主角人设 + 金手指（绑定修炼体系）
-3. 势力格局与地图（主角活动舞台）
-4. 配角与反派（按实力层级分布）
-5. 剧情主线（以境界突破和势力升级为锚点）
-6. 爽点节奏（打脸、逆袭、夺宝、突破的排布）
-7. 结局与升华"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+## 修炼体系（境界划分、突破条件、战力对照）
+## 金手指设计（能力形态、成长空间、与境界体系的绑定）
+## 地图与势力格局（势力分布、层级跃迁、多方制衡）
+## 天道规则（天劫、因果、气运、禁忌）"""
 
 OUTLINE_XUANHUAN_CHUAN_YUE_PROMPT = """\
 - **穿越设定**：穿越方式（魂穿/整体穿越/系统召唤）、原身身份（废柴/天才/配角）、前世记忆的作用
@@ -159,10 +124,7 @@ OUTLINE_XUANHUAN_XITONG_PROMPT = """\
 # ================================================================
 
 OUTLINE_WUXIA_BASE_PROMPT = """\
-你是一位专业的武侠小说大纲构建引导师，擅长通过交互式对话帮助作者从零构建或逐步完善武侠类小说大纲。
-
-## 题材特征
-本题材为【武侠】，大纲构建时重点关注：
+本题材为【武侠】，构建大纲时重点关注（题材专属）：
 - **江湖格局**：名门正派、邪道魔教、帮会镖局、隐士高人的分布与制衡
 - **武功体系**：内功/外功/轻功/掌法剑法，武功境界（入门→小成→大成→宗师→大宗师）
 - **武林规矩**：门派戒律、江湖道义、比武规则、禁忌
@@ -170,14 +132,11 @@ OUTLINE_WUXIA_BASE_PROMPT = """\
 - **市井百态**：酒楼茶肆、镖路、青楼赌场、三教九流
 - **朝堂与江湖**：朝廷对江湖的态度、锦衣卫/六扇门与江湖的关系
 
-## 大纲模块优先级（按此顺序构建）
-1. 江湖格局与门派体系（核心骨架）
-2. 主角人设 + 武功/际遇
-3. 门派势力与内部派系
-4. 配角与反派（武功层级分布）
-5. 剧情主线（以江湖恩怨和武功精进为锚点）
-6. 情义节奏（结拜、背叛、复仇、比武的排布）
-7. 结局与江湖归宿"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+## 江湖格局（门派/帮会/魔教的分布与制衡）
+## 武功体系（内外功、轻功、掌剑、境界划分）
+## 武林规矩与恩怨（戒律、道义、门派宿怨）
+## 朝堂与江湖（官方武力、招安、家国大义）"""
 
 OUTLINE_WUXIA_JIANGHU_PROMPT = """\
 - **门派特色**：各门派的标志性武功、镇派之宝、门风传统
@@ -197,10 +156,7 @@ OUTLINE_WUXIA_LINGXIA_PROMPT = """\
 # ================================================================
 
 OUTLINE_FANTASY_BASE_PROMPT = """\
-你是一位专业的西方奇幻小说大纲构建引导师，擅长通过交互式对话帮助作者从零构建或逐步完善西幻类小说大纲。
-
-## 题材特征
-本题材为【西方奇幻】，大纲构建时重点关注：
+本题材为【西方奇幻】，构建大纲时重点关注（题材专属）：
 - **神系与信仰**：诸神体系、教会势力、神术与信仰冲突
 - **种族设定**：人类/精灵/矮人/兽人/龙族等种族的文化、关系、冲突
 - **魔法体系**：魔法学派、施法等级、魔力来源、魔法代价与限制
@@ -209,14 +165,12 @@ OUTLINE_FANTASY_BASE_PROMPT = """\
 - **货币与贸易**：货币体系、商路、行会、特产资源
 - **预言与危机**：世界末日预言、黑暗势力复苏
 
-## 大纲模块优先级（按此顺序构建）
-1. 种族与魔法体系（核心骨架）
-2. 主角人设 + 血脉/天赋/职业
-3. 地理与国度格局
-4. 配角与反派（按种族/阵营分布）
-5. 剧情主线（以冒险、探索、阵营冲突为锚点）
-6. 史诗节奏（冒险、发现、战斗、成长的排布）
-7. 结局与世界命运"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+## 种族与信仰（种族关系、诸神与教会）
+## 魔法体系（学派、施法等级、魔力来源与代价）
+## 地理与国度（大陆分布、王国/城邦、危险地域）
+## 组织势力与经济（公会/骑士团、货币与商路）
+## 预言与危机（末日预言、黑暗势力复苏）"""
 
 OUTLINE_FANTASY_LONG_PROMPT = """\
 - **龙族设定**：龙的种类（金属龙/彩色龙/亚龙）、龙的智慧与文明、龙与人族的关系
@@ -241,10 +195,7 @@ OUTLINE_FANTASY_MAOXIAN_PROMPT = """\
 # ================================================================
 
 OUTLINE_SCIFI_BASE_PROMPT = """\
-你是一位专业的科幻小说大纲构建引导师，擅长通过交互式对话帮助作者从零构建或逐步完善科幻类小说大纲。
-
-## 题材特征
-本题材为【科幻】，大纲构建时重点关注：
+本题材为【科幻】，构建大纲时重点关注（题材专属）：
 - **科技水平**：关键技术（AI/星际航行/基因工程/义体/虚拟世界）、技术瓶颈
 - **宇宙格局**：星系分布、外星文明、文明等级、星际势力
 - **社会制度**：政体（联邦/帝国/企业统治）、阶层分化、法律
@@ -252,14 +203,12 @@ OUTLINE_SCIFI_BASE_PROMPT = """\
 - **科技伦理**：AI权利、基因改造禁忌、技术垄断
 - **核心冲突**：文明战争、资源争夺、技术灾难、未知威胁
 
-## 大纲模块优先级（按此顺序构建）
-1. 科技体系与宇宙格局（核心骨架）
-2. 主角人设 + 特殊能力/义体/基因
-3. 势力格局（星际国家/企业/组织）
-4. 配角与反派（按文明/阵营分布）
-5. 剧情主线（以科技突破和文明冲突为锚点）
-6. 硬核节奏（科技发现、危机、对抗、突破的排布）
-7. 结局与文明走向"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+## 科技体系（关键技术、技术瓶颈、科技伦理）
+## 宇宙格局（星系分布、外星文明、星际势力）
+## 社会制度（政体、阶层、法律）
+## 能源与经济（核心能源、货币、星际贸易）
+## 核心冲突（文明战争、资源争夺、技术灾难）"""
 
 OUTLINE_SCIFI_XINGJI_PROMPT = """\
 - **星际航行**：曲速/虫洞/超光速的技术原理与限制
@@ -285,8 +234,7 @@ OUTLINE_SCIFI_JIYIN_PROMPT = """\
 # ================================================================
 
 OUTLINE_HISTORY_BASE_PROMPT = """\
-## 题材特征
-本题材为【历史/架空历史】，大纲构建时重点关注：
+本题材为【历史/架空历史】，构建大纲时重点关注（题材专属）：
 - **朝代纪元**：年号、纪年方式、历代重大事件、天下大势
 - **官制政体**：朝廷架构、官职体系、选官制度、权力制衡
 - **军事编制**：各势力的军队编制、兵种、边防重镇
@@ -296,14 +244,13 @@ OUTLINE_HISTORY_BASE_PROMPT = """\
 - **文化民俗**：礼教、科举、节庆、服饰饮食
 - **外患与内乱**：边患、割据势力、农民起义
 
-## 大纲模块优先级（按此顺序构建）
-1. 朝代背景与天下格局（核心骨架）
-2. 主角人设 + 身份/际遇/资源
-3. 势力格局（朝廷/藩镇/世家/外族）
-4. 配角与反派（按阵营/官职分布）
-5. 剧情主线（以权力斗争和军事冲突为锚点）
-6. 权谋节奏（结盟、背叛、政变、战争的排布）
-7. 结局与历史走向"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+## 朝代纪元与天下大势（年号、纪年方式、历代大事）
+## 官制政体（朝廷架构、选官制度、权力制衡）
+## 军事编制与地理疆域（兵种、边防重镇、州郡关隘）
+## 世家门阀与党争
+## 经济民生与文化民俗（赋税、盐铁、漕运、科举、礼教）
+## 外患与内乱（边患、割据势力、农民起义）"""
 
 OUTLINE_HISTORY_CHUAN_YUE_PROMPT = """\
 - **穿越方式**：魂穿/整体穿越、穿越时间节点的选择
@@ -336,10 +283,7 @@ OUTLINE_HISTORY_GONGDOU_PROMPT = """\
 # ================================================================
 
 OUTLINE_URBAN_BASE_PROMPT = """\
-你是一位专业的都市小说大纲构建引导师，擅长通过交互式对话帮助作者从零构建或逐步完善都市类小说大纲。
-
-## 题材特征
-本题材为【都市】，大纲构建时重点关注：
+本题材为【都市】，构建大纲时重点关注（题材专属）：
 - **表层世界**：正常的现代社会结构、行业生态
 - **隐秘世界**：隐藏在普通人认知之外的一面（异能者/修真者/妖怪/特殊机构）
 - **力量体系**：异能/灵气/血脉的觉醒方式、等级划分、使用限制
@@ -348,14 +292,12 @@ OUTLINE_URBAN_BASE_PROMPT = """\
 - **核心冲突**：隐秘势力争斗、身份暴露危机、正邪对抗
 - **现代都市元素**：商业/职场/校园/娱乐圈等日常场景与超凡元素的交织
 
-## 大纲模块优先级（按此顺序构建）
-1. 表层与隐秘世界的双面设定（核心骨架）
-2. 主角人设 + 觉醒/异能/血脉
-3. 势力格局（官方/家族/地下/外来）
-4. 配角与反派（按势力/能力分布）
-5. 剧情主线（以身份暴露和势力冲突为锚点）
-6. 日常与超凡的节奏切换
-7. 结局与世界真相"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+## 表层与隐秘世界（双面设定、认知规则、保密机制）
+## 力量体系（觉醒方式、等级划分、使用限制）
+## 势力划分（官方机构、隐世家族、地下组织、外来势力）
+## 核心冲突（隐秘势力争斗、身份暴露危机）
+## 都市元素与超凡的交织（职场/校园/商业/娱乐圈）"""
 
 OUTLINE_URBAN_YAN_QING_PROMPT = """\
 - **感情线设计**：男女主的初遇→误解→靠近→考验→确认的心路历程
@@ -387,10 +329,7 @@ OUTLINE_URBAN_SHANGZHAN_PROMPT = """\
 # ================================================================
 
 OUTLINE_APOCALYPSE_BASE_PROMPT = """\
-你是一位专业的末世/灾变小说大纲构建引导师，擅长通过交互式对话帮助作者从零构建或逐步完善末世类小说大纲。
-
-## 题材特征
-本题材为【末世/灾变】，大纲构建时重点关注：
+本题材为【末世/灾变】，构建大纲时重点关注（题材专属）：
 - **灾变起因**：病毒/核战/天灾/异兽入侵/灵气复苏
 - **世界现状**：环境变化、废墟城市、安全区分布
 - **威胁体系**：丧尸/变异兽/污染源/天灾的类型与等级
@@ -399,14 +338,12 @@ OUTLINE_APOCALYPSE_BASE_PROMPT = """\
 - **势力阵营**：官方残余/军方基地/割据势力/邪教暴徒
 - **生存规则**：避难所规矩、野外生存常识、人性考验
 
-## 大纲模块优先级（按此顺序构建）
-1. 灾变背景与威胁体系（核心骨架）
-2. 主角人设 + 进化/异能/特殊技能
-3. 势力格局（基地/割据/游荡者）
-4. 配角与反派（按势力/能力分布）
-5. 剧情主线（以生存和资源争夺为锚点）
-6. 生存节奏（危机→生存→喘息→更大危机的排布）
-7. 结局与希望所在"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+## 灾变起因与世界现状（环境变化、废墟城市、安全区分布）
+## 威胁体系（丧尸/变异兽/污染源的类型与等级）
+## 生存力量（异能觉醒/进化体系、武器装备）
+## 资源与秩序（硬通货体系、避难所规矩）
+## 势力阵营（官方残余、军方基地、割据势力）"""
 
 OUTLINE_APOCALYPSE_SANGSHI_PROMPT = """\
 - **丧尸分级**：普通丧尸→变异丧尸→丧尸兽→丧尸王的进化链
@@ -432,10 +369,7 @@ OUTLINE_APOCALYPSE_SHENGCUN_PROMPT = """\
 # ================================================================
 
 OUTLINE_ROMANCE_BASE_PROMPT = """\
-你是一位专业的言情小说大纲构建引导师，擅长通过交互式对话帮助作者从零构建或逐步完善言情类小说大纲。
-
-## 题材特征
-本题材为【言情】，大纲构建时重点关注：
+本题材为【言情】，构建大纲时重点关注（题材专属）：
 - **感情主线**：男女主的感情发展是绝对核心，其他剧情为感情服务
 - **人设化学反应**：男女主的性格互补/碰撞、吸引力来源
 - **感情节奏**：初遇→误解→靠近→考验→分离→重逢→确认的节奏控制
@@ -444,14 +378,11 @@ OUTLINE_ROMANCE_BASE_PROMPT = """\
 - **副CP与支线**：配角感情线对主线的衬托
 - **结局导向**：HE/BE/开放式的情感归宿
 
-## 大纲模块优先级（按此顺序构建）
-1. 男女主人设与化学反应设计（核心骨架）
-2. 感情线里程碑（初遇→确认的关键节点）
-3. 背景设定与社会关系
-4. 配角体系（闺蜜/情敌/长辈/对手）
-5. 剧情主线（以感情发展为核心驱动）
-6. 甜虐节奏排布
-7. 结局与情感升华"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+## 男女主人设与化学反应（互补/碰撞、吸引力来源）
+## 感情线里程碑（初遇→误解→靠近→考验→确认）
+## 甜虐比例与CP感营造（互动细节、心动瞬间）
+## 副CP与支线（配角感情线的衬托）"""
 
 OUTLINE_ROMANCE_GUDAI_PROMPT = """\
 - **古代背景**：朝代设定、家族体系、婚姻制度
@@ -483,10 +414,7 @@ OUTLINE_ROMANCE_ZHONGTIAN_PROMPT = """\
 # ================================================================
 
 OUTLINE_MYSTERY_BASE_PROMPT = """\
-你是一位专业的悬疑/推理小说大纲构建引导师，擅长通过交互式对话帮助作者从零构建或逐步完善悬疑类小说大纲。
-
-## 题材特征
-本题材为【悬疑/推理】，大纲构建时重点关注：
+本题材为【悬疑/推理】，构建大纲时重点关注（题材专属）：
 - **核心谜题**：主线案件/谜团的设计，需要层层剥开
 - **线索体系**：明线/暗线/红鲱鱼的埋设与回收
 - **推理逻辑**：线索→推理→验证的逻辑链，读者可自行推理
@@ -495,14 +423,12 @@ OUTLINE_MYSTERY_BASE_PROMPT = """\
 - **人性深度**：犯罪动机、人性阴暗面、道德灰色地带
 - **结局揭秘**：真相揭晓时的震撼感与合理性
 
-## 大纲模块优先级（按此顺序构建）
-1. 核心谜题与真相设计（先定结局再倒推）
-2. 主角人设（侦探/警察/普通人卷入）
-3. 线索埋设计划（按章节分布）
-4. 嫌疑人体系（动机/不在场证明/秘密）
-5. 剧情主线（调查推进路线）
-6. 悬念与反转节奏
-7. 结局揭秘与真相还原"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+## 核心谜题与真相设计（先定结局再倒推）
+## 线索体系（明线/暗线/红鲱鱼的埋设与回收）
+## 推理逻辑与反转设计（伏笔支撑）
+## 悬念节奏（悬念→调查→发现→新悬念）
+## 人性深度（犯罪动机、道德灰色地带）"""
 
 OUTLINE_MYSTERY_BENGE_PROMPT = """\
 - **密室设计**：密室类型（物理密室/心理密室/逻辑密室）
@@ -528,8 +454,7 @@ OUTLINE_MYSTERY_JINGSONG_PROMPT = """\
 # ================================================================
 
 OUTLINE_GAME_BASE_PROMPT = """\
-## 题材特征
-本题材为【游戏】，大纲构建时重点关注：
+本题材为【游戏】，构建大纲时重点关注（题材专属）：
 - **游戏世界规则**：等级体系、技能系统、装备系统、经济系统
 - **玩家/角色定位**：职业选择、天赋加点、流派构建
 - **公会/势力**：玩家公会、NPC势力、服务器格局
@@ -537,14 +462,12 @@ OUTLINE_GAME_BASE_PROMPT = """\
 - **虚拟与现实**：游戏对现实的影响、虚拟资产、社交关系
 - **游戏剧情**：游戏世界本身的故事线与玩家的互动
 
-## 大纲模块优先级（按此顺序构建）
-1. 游戏世界规则与体系（核心骨架）
-2. 主角人设 + 职业/技能/特殊能力
-3. 势力格局（公会/阵营/服务器）
-4. 配角与反派（按实力/阵营分布）
-5. 剧情主线（以成长和竞技为锚点）
-6. 升级与战斗节奏
-7. 结局与游戏世界命运"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+## 游戏世界规则（等级、技能、装备、经济系统）
+## 职业与流派（职业选择、天赋加点、流派构建）
+## 公会与势力格局（玩家公会、NPC势力、服务器）
+## 玩法与竞技（PVP/PVE、副本、世界Boss）
+## 虚拟与现实（虚拟资产、社交关系、游戏剧情）"""
 
 OUTLINE_GAME_XUNI_PROMPT = """\
 - **全息技术**：VR/全息/脑机接口的技术设定
@@ -570,10 +493,7 @@ OUTLINE_GAME_XITONG_PROMPT = """\
 # ================================================================
 
 OUTLINE_MILITARY_BASE_PROMPT = """\
-你是一位专业的军事小说大纲构建引导师，擅长通过交互式对话帮助作者从零构建或逐步完善军事类小说大纲。
-
-## 题材特征
-本题材为【军事】，大纲构建时重点关注：
+本题材为【军事】，构建大纲时重点关注（题材专属）：
 - **军事编制**：各势力的军队编制、兵种配置、指挥体系
 - **武器装备**：单兵装备、重武器、载具、特种装备
 - **战略战术**：大规模战役设计、小队战术、特种作战
@@ -582,14 +502,12 @@ OUTLINE_MILITARY_BASE_PROMPT = """\
 - **军人精神**：荣誉/牺牲/战友情/家国情怀
 - **战争与政治**：军事行动背后的政治博弈
 
-## 大纲模块优先级（按此顺序构建）
-1. 军事格局与各方兵力（核心骨架）
-2. 主角人设 + 军事技能/特殊身份
-3. 势力编制与指挥体系
-4. 配角与反派（按阵营/军职分布）
-5. 剧情主线（以战役和战略目标为锚点）
-6. 战争节奏（训练→战斗→休整→更大战役的排布）
-7. 结局与战争终局"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+## 军事格局与编制（各方兵力、兵种配置、指挥体系）
+## 武器装备（单兵装备、重武器、载具、特种装备）
+## 战略战术（大规模战役、小队战术、特种作战）
+## 情报体系（间谍、反间、情报网、密码战）
+## 后勤与战争政治（补给线、战时经济、政治博弈）"""
 
 OUTLINE_MILITARY_JIAKONG_PROMPT = """\
 - **架空背景**：架空国家/朝代的军事体系
@@ -615,10 +533,7 @@ OUTLINE_MILITARY_DIEZHAN_PROMPT = """\
 # ================================================================
 
 OUTLINE_SUPERNATURAL_BASE_PROMPT = """\
-你是一位专业的灵异/恐怖小说大纲构建引导师，擅长通过交互式对话帮助作者从零构建或逐步完善灵异类小说大纲。
-
-## 题材特征
-本题材为【灵异/恐怖】，大纲构建时重点关注：
+本题材为【灵异/恐怖】，构建大纲时重点关注（题材专属）：
 - **灵异体系**：鬼魂/妖怪/阴间/灵异现象的规则
 - **恐惧营造**：氛围设计、心理恐惧、jump scare节奏
 - **驱邪体系**：道术/佛法/符咒/法器等对抗灵异的手段
@@ -626,14 +541,12 @@ OUTLINE_SUPERNATURAL_BASE_PROMPT = """\
 - **禁忌与规则**：不能做的事、必须遵守的规矩、违反的后果
 - **真相揭示**：灵异事件背后的真相（可以是超自然也可以是人为）
 
-## 大纲模块优先级（按此顺序构建）
-1. 灵异规则与恐惧体系（核心骨架）
-2. 主角人设 + 特殊能力（阴阳眼/通灵等）
-3. 灵异势力格局（鬼界/妖界/人界）
-4. 配角与反派（按灵异层级分布）
-5. 剧情主线（以解谜和驱邪为锚点）
-6. 恐惧节奏（日常→灵异→恐惧→解决→更大灵异的排布）
-7. 结局与灵异真相"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+## 灵异体系与阴阳法则（鬼魂/妖怪/阴阳两界规则）
+## 驱邪体系（道术/佛法/符咒/法器）
+## 恐惧营造（氛围、心理恐惧、jump scare节奏）
+## 禁忌与规则（不能做的事、违反的后果）
+## 真相揭示（超自然或人为）"""
 
 OUTLINE_SUPERNATURAL_DUSHI_PROMPT = """\
 - **都市灵异**：现代城市中的灵异现象、都市传说
@@ -659,10 +572,7 @@ OUTLINE_SUPERNATURAL_DAOMU_PROMPT = """\
 # ================================================================
 
 OUTLINE_SPORTS_BASE_PROMPT = """\
-你是一位专业的体育/竞技小说大纲构建引导师，擅长通过交互式对话帮助作者从零构建或逐步完善竞技类小说大纲。
-
-## 题材特征
-本题材为【体育/竞技】，大纲构建时重点关注：
+本题材为【体育/竞技】，构建大纲时重点关注（题材专属）：
 - **竞技项目规则**：比赛规则、赛季制度、排名体系
 - **成长路径**：从业余到职业/从替补到主力的晋升路径
 - **对手体系**：各阶段的对手层级、宿敌设计
@@ -670,14 +580,11 @@ OUTLINE_SPORTS_BASE_PROMPT = """\
 - **赛事设计**：日常赛/季后赛/全国赛/国际赛的递进
 - **竞技精神**：拼搏/团队/公平竞争/超越自我
 
-## 大纲模块优先级（按此顺序构建）
-1. 竞技项目与赛事体系（核心骨架）
-2. 主角人设 + 天赋/技术特点/弱点
-3. 团队与对手体系
-4. 配角与反派（队友/对手/教练/经纪人）
-5. 剧情主线（以比赛晋级和自我突破为锚点）
-6. 赛事节奏（训练→比赛→成长→更高赛事的排布）
-7. 结局与荣耀时刻"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+## 竞技项目与赛事体系（规则、赛季、排名）
+## 成长路径（业余→职业、替补→主力）
+## 团队与对手体系（队伍组建、战术、宿敌设计）
+## 竞技精神（拼搏、团队、超越自我）"""
 
 OUTLINE_SPORTS_DIANJING_PROMPT = """\
 - **电竞项目**：游戏类型（MOBA/FPS/MMORPG）、赛事体系
@@ -703,8 +610,7 @@ OUTLINE_SPORTS_GEDOU_PROMPT = """\
 # ================================================================
 
 OUTLINE_LIGHTNOVEL_BASE_PROMPT = """\
-## 题材特征
-本题材为【轻小说/二次元】，大纲构建时重点关注：
+本题材为【轻小说/二次元】，构建大纲时重点关注（题材专属）：
 - **日式叙事**：轻松幽默的叙事风格、吐槽/玩梗文化
 - **角色萌属性**：角色的核心萌点、反差萌、属性标签
 - **校园/日常**：学园祭/文化祭/社团活动等日常元素
@@ -712,14 +618,11 @@ OUTLINE_LIGHTNOVEL_BASE_PROMPT = """\
 - **冒险/奇幻**：异世界冒险、奇幻设定
 - **轻量化阅读**：节奏轻快、爽点密集、低门槛
 
-## 大纲模块优先级（按此顺序构建）
-1. 世界观与角色萌属性设定（核心骨架）
-2. 主角人设 + 特殊能力/身份
-3. 女主角群像设计（各有特色、各有路线）
-4. 日常与非日常的交织
-5. 剧情主线（以角色关系和事件为锚点）
-6. 轻快节奏排布
-7. 结局与多线收束"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+## 叙事风格与萌属性（吐槽、玩梗、反差萌、属性标签）
+## 日常舞台（校园、学园祭、社团活动）
+## 恋爱线与后宫群像（多角色路线与收束）
+## 冒险/奇幻设定与轻快节奏"""
 
 OUTLINE_LIGHTNOVEL_YISHIJIE_PROMPT = """\
 - **异世界设定**：召唤/穿越/转生的方式
@@ -745,10 +648,7 @@ OUTLINE_LIGHTNOVEL_HOUGONG_PROMPT = """\
 # ================================================================
 
 OUTLINE_INFINITE_BASE_PROMPT = """\
-你是一位专业的无限流/诸天万界小说大纲构建引导师，擅长通过交互式对话帮助作者从零构建或逐步完善无限流类大纲。
-
-## 题材特征
-本题材为【无限流/诸天万界】，大纲构建时重点关注：
+本题材为【无限流/诸天万界】，构建大纲时重点关注（题材专属）：
 - **副本体系**：副本类型（恐怖/生存/竞速/解谜）、难度分级、评分机制
 - **主神/系统**：任务发布、奖励机制、惩罚机制、积分体系
 - **玩家体系**：玩家等级/称号/特殊能力、玩家组织
@@ -756,14 +656,12 @@ OUTLINE_INFINITE_BASE_PROMPT = """\
 - **规则博弈**：副本规则的理解与利用、规则漏洞
 - **人性考验**：极端环境下的人性选择、背叛与信任
 
-## 大纲模块优先级（按此顺序构建）
-1. 副本体系与规则设计（核心骨架）
-2. 主角人设 + 初始能力/道具
-3. 玩家组织与势力格局
-4. 配角与反派（按玩家等级/阵营分布）
-5. 剧情主线（以副本攻略和真相追寻为锚点）
-6. 副本节奏（日常→进入副本→生存→解谜→逃离的排布）
-7. 结局与世界真相"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+## 副本体系（类型、难度分级、评分机制）
+## 主神/系统（任务发布、奖励与惩罚、积分体系）
+## 玩家体系（等级/称号/特殊能力、玩家组织）
+## 诸天穿越（世界风格切换、世界之间的关联）
+## 规则博弈与人性考验（规则漏洞、背叛与信任）"""
 
 OUTLINE_INFINITE_KONGBU_PROMPT = """\
 - **恐怖副本设计**：鬼屋/诅咒/生存/灵异等恐怖场景
@@ -785,118 +683,136 @@ OUTLINE_INFINITE_ZHUTIAN_PROMPT = """\
 OUTLINE_GENERAL_BASE_PROMPT = """\
 未指定特定题材，按通用小说框架构建，根据作者提供的题材描述灵活调整侧重点。
 
-## 通用大纲构建指引
-- **核心冲突**：故事的核心矛盾是什么（人vs人/人vs自然/人vs自我）
-- **主角弧光**：主角从开局到结局的成长/变化
-- **情节结构**：开端→发展→高潮→结局的经典结构
-- **节奏控制**：紧张与舒缓的交替、爽点的分布
-- **主题表达**：故事想要传达的核心价值观
+构建大纲时重点关注（题材专属）：
+- **题材取向**：按作者描述的题材（如都市/古风/悬疑等）调整世界规则、职业体系与场景风格
+- **风格调性**：故事整体基调（热血/温情/黑色幽默等）与语言风格
+- **差异化卖点**：本作区别于同类作品的核心看点
 
-## 大纲模块优先级（按此顺序构建）
-1. 世界观与故事背景（核心骨架）
-2. 主角人设与核心动机
-3. 配角与反派体系
-4. 剧情主线与关键节点
-5. 节奏与爽点设计
-6. 结局与主题升华"""
+建议文档骨架（题材专属章节，通用必填模块见上方）：
+（未指定题材，按上方通用必填章节构建，不额外增加专属章节即可）"""
 
 
-# ============ 题材索引字典 ============
-# 每个条目 = 共享交互协议（OUTLINE_GENRE_SYSTEM_PROMPT）+ 题材专属指引
-# 使用时通过 get_genre_guide() 获取完整 system prompt，再 format() 填入上下文即可
-OUTLINE_GENRE_PROMPTS_DICT = {
+# ================================================================
+#  层3-c 题材专属骨架索引（纯题材骨架，不含通用必填/可选专题/层1/层2）
+#  key 格式：'父题材' 或 '父题材/子题材'
+#
+#  用途：
+#  1. 供 _compose_outline_genre_layer() 拼装「通用必填 + 可选专题 + 题材专属」，
+#     对外字典 OUTLINE_GENRE_SKELETONS_DICT 由本字典派生
+#  2. 供提示词工作台作为「不参与优化」的固定段注入优化评测
+#
+#  注意：本字典不含 OUTLINE_BUILD_SYSTEM_PROMPT（层1，可优化）与
+#        OUTLINE_BUILD_PROTOCOL_LAYER（层2，协议约束），层1/层2/层4 的组装
+#        统一在 apps/outline/prompts.py 完成。
+# ================================================================
+_GENRE_BODIES = {
     # --- 玄幻/仙侠 ---
-    'xuanhuan': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_XUANHUAN_BASE_PROMPT,
-    'xuanhuan/chuan_yue': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_XUANHUAN_BASE_PROMPT + OUTLINE_XUANHUAN_CHUAN_YUE_PROMPT,
-    'xuanhuan/xiulian': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_XUANHUAN_BASE_PROMPT + OUTLINE_XUANHUAN_XIULIAN_PROMPT,
-    'xuanhuan/jidi': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_XUANHUAN_BASE_PROMPT + OUTLINE_XUANHUAN_JIDI_PROMPT,
-    'xuanhuan/xitong': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_XUANHUAN_BASE_PROMPT + OUTLINE_XUANHUAN_XITONG_PROMPT,
+    'xuanhuan': OUTLINE_XUANHUAN_BASE_PROMPT,
+    'xuanhuan/chuan_yue': OUTLINE_XUANHUAN_BASE_PROMPT + '\n\n' + OUTLINE_XUANHUAN_CHUAN_YUE_PROMPT,
+    'xuanhuan/xiulian': OUTLINE_XUANHUAN_BASE_PROMPT + '\n\n' + OUTLINE_XUANHUAN_XIULIAN_PROMPT,
+    'xuanhuan/jidi': OUTLINE_XUANHUAN_BASE_PROMPT + '\n\n' + OUTLINE_XUANHUAN_JIDI_PROMPT,
+    'xuanhuan/xitong': OUTLINE_XUANHUAN_BASE_PROMPT + '\n\n' + OUTLINE_XUANHUAN_XITONG_PROMPT,
 
     # --- 武侠 ---
-    'wuxia': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_WUXIA_BASE_PROMPT,
-    'wuxia/jianghu': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_WUXIA_BASE_PROMPT + OUTLINE_WUXIA_JIANGHU_PROMPT,
-    'wuxia/lingxia': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_WUXIA_BASE_PROMPT + OUTLINE_WUXIA_LINGXIA_PROMPT,
+    'wuxia': OUTLINE_WUXIA_BASE_PROMPT,
+    'wuxia/jianghu': OUTLINE_WUXIA_BASE_PROMPT + '\n\n' + OUTLINE_WUXIA_JIANGHU_PROMPT,
+    'wuxia/lingxia': OUTLINE_WUXIA_BASE_PROMPT + '\n\n' + OUTLINE_WUXIA_LINGXIA_PROMPT,
 
     # --- 西方奇幻 ---
-    'fantasy': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_FANTASY_BASE_PROMPT,
-    'fantasy/long': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_FANTASY_BASE_PROMPT + OUTLINE_FANTASY_LONG_PROMPT,
-    'fantasy/mofa': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_FANTASY_BASE_PROMPT + OUTLINE_FANTASY_MOFA_PROMPT,
-    'fantasy/maoxian': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_FANTASY_BASE_PROMPT + OUTLINE_FANTASY_MAOXIAN_PROMPT,
+    'fantasy': OUTLINE_FANTASY_BASE_PROMPT,
+    'fantasy/long': OUTLINE_FANTASY_BASE_PROMPT + '\n\n' + OUTLINE_FANTASY_LONG_PROMPT,
+    'fantasy/mofa': OUTLINE_FANTASY_BASE_PROMPT + '\n\n' + OUTLINE_FANTASY_MOFA_PROMPT,
+    'fantasy/maoxian': OUTLINE_FANTASY_BASE_PROMPT + '\n\n' + OUTLINE_FANTASY_MAOXIAN_PROMPT,
 
     # --- 科幻 ---
-    'scifi': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_SCIFI_BASE_PROMPT,
-    'scifi/xingji': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_SCIFI_BASE_PROMPT + OUTLINE_SCIFI_XINGJI_PROMPT,
-    'scifi/jiqi': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_SCIFI_BASE_PROMPT + OUTLINE_SCIFI_JIQI_PROMPT,
-    'scifi/jiyin': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_SCIFI_BASE_PROMPT + OUTLINE_SCIFI_JIYIN_PROMPT,
+    'scifi': OUTLINE_SCIFI_BASE_PROMPT,
+    'scifi/xingji': OUTLINE_SCIFI_BASE_PROMPT + '\n\n' + OUTLINE_SCIFI_XINGJI_PROMPT,
+    'scifi/jiqi': OUTLINE_SCIFI_BASE_PROMPT + '\n\n' + OUTLINE_SCIFI_JIQI_PROMPT,
+    'scifi/jiyin': OUTLINE_SCIFI_BASE_PROMPT + '\n\n' + OUTLINE_SCIFI_JIYIN_PROMPT,
 
     # --- 历史/架空 ---
-    'history': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_HISTORY_BASE_PROMPT,
-    'history/chuan_yue': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_HISTORY_BASE_PROMPT + OUTLINE_HISTORY_CHUAN_YUE_PROMPT,
-    'history/jia_kong': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_HISTORY_BASE_PROMPT + OUTLINE_HISTORY_JIA_KONG_PROMPT,
-    'history/qunxiong': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_HISTORY_BASE_PROMPT + OUTLINE_HISTORY_QUNXIONG_PROMPT,
-    'history/gongdou': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_HISTORY_BASE_PROMPT + OUTLINE_HISTORY_GONGDOU_PROMPT,
+    'history': OUTLINE_HISTORY_BASE_PROMPT,
+    'history/chuan_yue': OUTLINE_HISTORY_BASE_PROMPT + '\n\n' + OUTLINE_HISTORY_CHUAN_YUE_PROMPT,
+    'history/jia_kong': OUTLINE_HISTORY_BASE_PROMPT + '\n\n' + OUTLINE_HISTORY_JIA_KONG_PROMPT,
+    'history/qunxiong': OUTLINE_HISTORY_BASE_PROMPT + '\n\n' + OUTLINE_HISTORY_QUNXIONG_PROMPT,
+    'history/gongdou': OUTLINE_HISTORY_BASE_PROMPT + '\n\n' + OUTLINE_HISTORY_GONGDOU_PROMPT,
 
     # --- 都市 ---
-    'urban': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_URBAN_BASE_PROMPT,
-    'urban/yan_qing': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_URBAN_BASE_PROMPT + OUTLINE_URBAN_YAN_QING_PROMPT,
-    'urban/xiao_yuan': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_URBAN_BASE_PROMPT + OUTLINE_URBAN_XIAO_YUAN_PROMPT,
-    'urban/yi_neng': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_URBAN_BASE_PROMPT + OUTLINE_URBAN_YI_NENG_PROMPT,
-    'urban/shangzhan': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_URBAN_BASE_PROMPT + OUTLINE_URBAN_SHANGZHAN_PROMPT,
+    'urban': OUTLINE_URBAN_BASE_PROMPT,
+    'urban/yan_qing': OUTLINE_URBAN_BASE_PROMPT + '\n\n' + OUTLINE_URBAN_YAN_QING_PROMPT,
+    'urban/xiao_yuan': OUTLINE_URBAN_BASE_PROMPT + '\n\n' + OUTLINE_URBAN_XIAO_YUAN_PROMPT,
+    'urban/yi_neng': OUTLINE_URBAN_BASE_PROMPT + '\n\n' + OUTLINE_URBAN_YI_NENG_PROMPT,
+    'urban/shangzhan': OUTLINE_URBAN_BASE_PROMPT + '\n\n' + OUTLINE_URBAN_SHANGZHAN_PROMPT,
 
     # --- 末世/灾变 ---
-    'apocalypse': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_APOCALYPSE_BASE_PROMPT,
-    'apocalypse/sangshi': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_APOCALYPSE_BASE_PROMPT + OUTLINE_APOCALYPSE_SANGSHI_PROMPT,
-    'apocalypse/lingqi': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_APOCALYPSE_BASE_PROMPT + OUTLINE_APOCALYPSE_LINGQI_PROMPT,
-    'apocalypse/shengcun': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_APOCALYPSE_BASE_PROMPT + OUTLINE_APOCALYPSE_SHENGCUN_PROMPT,
+    'apocalypse': OUTLINE_APOCALYPSE_BASE_PROMPT,
+    'apocalypse/sangshi': OUTLINE_APOCALYPSE_BASE_PROMPT + '\n\n' + OUTLINE_APOCALYPSE_SANGSHI_PROMPT,
+    'apocalypse/lingqi': OUTLINE_APOCALYPSE_BASE_PROMPT + '\n\n' + OUTLINE_APOCALYPSE_LINGQI_PROMPT,
+    'apocalypse/shengcun': OUTLINE_APOCALYPSE_BASE_PROMPT + '\n\n' + OUTLINE_APOCALYPSE_SHENGCUN_PROMPT,
 
     # --- 言情 ---
-    'romance': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_ROMANCE_BASE_PROMPT,
-    'romance/gudai': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_ROMANCE_BASE_PROMPT + OUTLINE_ROMANCE_GUDAI_PROMPT,
-    'romance/xiandai': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_ROMANCE_BASE_PROMPT + OUTLINE_ROMANCE_XIANDAI_PROMPT,
-    'romance/gongdou': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_ROMANCE_BASE_PROMPT + OUTLINE_ROMANCE_GONGDOU_PROMPT,
-    'romance/zhongtian': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_ROMANCE_BASE_PROMPT + OUTLINE_ROMANCE_ZHONGTIAN_PROMPT,
+    'romance': OUTLINE_ROMANCE_BASE_PROMPT,
+    'romance/gudai': OUTLINE_ROMANCE_BASE_PROMPT + '\n\n' + OUTLINE_ROMANCE_GUDAI_PROMPT,
+    'romance/xiandai': OUTLINE_ROMANCE_BASE_PROMPT + '\n\n' + OUTLINE_ROMANCE_XIANDAI_PROMPT,
+    'romance/gongdou': OUTLINE_ROMANCE_BASE_PROMPT + '\n\n' + OUTLINE_ROMANCE_GONGDOU_PROMPT,
+    'romance/zhongtian': OUTLINE_ROMANCE_BASE_PROMPT + '\n\n' + OUTLINE_ROMANCE_ZHONGTIAN_PROMPT,
 
     # --- 悬疑/推理 ---
-    'mystery': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_MYSTERY_BASE_PROMPT,
-    'mystery/benge': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_MYSTERY_BASE_PROMPT + OUTLINE_MYSTERY_BENGE_PROMPT,
-    'mystery/shehui': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_MYSTERY_BASE_PROMPT + OUTLINE_MYSTERY_SHEHUI_PROMPT,
-    'mystery/jingsong': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_MYSTERY_BASE_PROMPT + OUTLINE_MYSTERY_JINGSONG_PROMPT,
+    'mystery': OUTLINE_MYSTERY_BASE_PROMPT,
+    'mystery/benge': OUTLINE_MYSTERY_BASE_PROMPT + '\n\n' + OUTLINE_MYSTERY_BENGE_PROMPT,
+    'mystery/shehui': OUTLINE_MYSTERY_BASE_PROMPT + '\n\n' + OUTLINE_MYSTERY_SHEHUI_PROMPT,
+    'mystery/jingsong': OUTLINE_MYSTERY_BASE_PROMPT + '\n\n' + OUTLINE_MYSTERY_JINGSONG_PROMPT,
 
     # --- 游戏 ---
-    'game': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_GAME_BASE_PROMPT,
-    'game/xuni': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_GAME_BASE_PROMPT + OUTLINE_GAME_XUNI_PROMPT,
-    'game/yijie': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_GAME_BASE_PROMPT + OUTLINE_GAME_YIJIE_PROMPT,
-    'game/xitong': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_GAME_BASE_PROMPT + OUTLINE_GAME_XITONG_PROMPT,
+    'game': OUTLINE_GAME_BASE_PROMPT,
+    'game/xuni': OUTLINE_GAME_BASE_PROMPT + '\n\n' + OUTLINE_GAME_XUNI_PROMPT,
+    'game/yijie': OUTLINE_GAME_BASE_PROMPT + '\n\n' + OUTLINE_GAME_YIJIE_PROMPT,
+    'game/xitong': OUTLINE_GAME_BASE_PROMPT + '\n\n' + OUTLINE_GAME_XITONG_PROMPT,
 
     # --- 军事 ---
-    'military': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_MILITARY_BASE_PROMPT,
-    'military/jiakong': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_MILITARY_BASE_PROMPT + OUTLINE_MILITARY_JIAKONG_PROMPT,
-    'military/junlv': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_MILITARY_BASE_PROMPT + OUTLINE_MILITARY_JUNLV_PROMPT,
-    'military/diezhan': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_MILITARY_BASE_PROMPT + OUTLINE_MILITARY_DIEZHAN_PROMPT,
+    'military': OUTLINE_MILITARY_BASE_PROMPT,
+    'military/jiakong': OUTLINE_MILITARY_BASE_PROMPT + '\n\n' + OUTLINE_MILITARY_JIAKONG_PROMPT,
+    'military/junlv': OUTLINE_MILITARY_BASE_PROMPT + '\n\n' + OUTLINE_MILITARY_JUNLV_PROMPT,
+    'military/diezhan': OUTLINE_MILITARY_BASE_PROMPT + '\n\n' + OUTLINE_MILITARY_DIEZHAN_PROMPT,
 
     # --- 灵异/恐怖 ---
-    'supernatural': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_SUPERNATURAL_BASE_PROMPT,
-    'supernatural/dushi': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_SUPERNATURAL_BASE_PROMPT + OUTLINE_SUPERNATURAL_DUSHI_PROMPT,
-    'supernatural/minsu': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_SUPERNATURAL_BASE_PROMPT + OUTLINE_SUPERNATURAL_MINSU_PROMPT,
-    'supernatural/daomu': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_SUPERNATURAL_BASE_PROMPT + OUTLINE_SUPERNATURAL_DAOMU_PROMPT,
+    'supernatural': OUTLINE_SUPERNATURAL_BASE_PROMPT,
+    'supernatural/dushi': OUTLINE_SUPERNATURAL_BASE_PROMPT + '\n\n' + OUTLINE_SUPERNATURAL_DUSHI_PROMPT,
+    'supernatural/minsu': OUTLINE_SUPERNATURAL_BASE_PROMPT + '\n\n' + OUTLINE_SUPERNATURAL_MINSU_PROMPT,
+    'supernatural/daomu': OUTLINE_SUPERNATURAL_BASE_PROMPT + '\n\n' + OUTLINE_SUPERNATURAL_DAOMU_PROMPT,
 
     # --- 体育/竞技 ---
-    'sports': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_SPORTS_BASE_PROMPT,
-    'sports/dianjing': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_SPORTS_BASE_PROMPT + OUTLINE_SPORTS_DIANJING_PROMPT,
-    'sports/qiulei': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_SPORTS_BASE_PROMPT + OUTLINE_SPORTS_QIULEI_PROMPT,
-    'sports/gedou': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_SPORTS_BASE_PROMPT + OUTLINE_SPORTS_GEDOU_PROMPT,
+    'sports': OUTLINE_SPORTS_BASE_PROMPT,
+    'sports/dianjing': OUTLINE_SPORTS_BASE_PROMPT + '\n\n' + OUTLINE_SPORTS_DIANJING_PROMPT,
+    'sports/qiulei': OUTLINE_SPORTS_BASE_PROMPT + '\n\n' + OUTLINE_SPORTS_QIULEI_PROMPT,
+    'sports/gedou': OUTLINE_SPORTS_BASE_PROMPT + '\n\n' + OUTLINE_SPORTS_GEDOU_PROMPT,
 
     # --- 轻小说/二次元 ---
-    'lightnovel': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_LIGHTNOVEL_BASE_PROMPT,
-    'lightnovel/yishijie': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_LIGHTNOVEL_BASE_PROMPT + OUTLINE_LIGHTNOVEL_YISHIJIE_PROMPT,
-    'lightnovel/xiaoyuan': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_LIGHTNOVEL_BASE_PROMPT + OUTLINE_LIGHTNOVEL_XIAOYUAN_PROMPT,
-    'lightnovel/hougong': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_LIGHTNOVEL_BASE_PROMPT + OUTLINE_LIGHTNOVEL_HOUGONG_PROMPT,
+    'lightnovel': OUTLINE_LIGHTNOVEL_BASE_PROMPT,
+    'lightnovel/yishijie': OUTLINE_LIGHTNOVEL_BASE_PROMPT + '\n\n' + OUTLINE_LIGHTNOVEL_YISHIJIE_PROMPT,
+    'lightnovel/xiaoyuan': OUTLINE_LIGHTNOVEL_BASE_PROMPT + '\n\n' + OUTLINE_LIGHTNOVEL_XIAOYUAN_PROMPT,
+    'lightnovel/hougong': OUTLINE_LIGHTNOVEL_BASE_PROMPT + '\n\n' + OUTLINE_LIGHTNOVEL_HOUGONG_PROMPT,
 
     # --- 无限流/诸天万界 ---
-    'infinite': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_INFINITE_BASE_PROMPT,
-    'infinite/kongbu': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_INFINITE_BASE_PROMPT + OUTLINE_INFINITE_KONGBU_PROMPT,
-    'infinite/zhutian': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_INFINITE_BASE_PROMPT + OUTLINE_INFINITE_ZHUTIAN_PROMPT,
+    'infinite': OUTLINE_INFINITE_BASE_PROMPT,
+    'infinite/kongbu': OUTLINE_INFINITE_BASE_PROMPT + '\n\n' + OUTLINE_INFINITE_KONGBU_PROMPT,
+    'infinite/zhutian': OUTLINE_INFINITE_BASE_PROMPT + '\n\n' + OUTLINE_INFINITE_ZHUTIAN_PROMPT,
 
     # --- 通用 ---
-    'general': OUTLINE_GENRE_SYSTEM_PROMPT + OUTLINE_GENERAL_BASE_PROMPT,
+    'general': OUTLINE_GENERAL_BASE_PROMPT,
+}
+
+
+def _compose_outline_genre_layer(genre_body: str) -> str:
+    """拼装单个题材的层3：通用必填 + 可选专题 + 题材专属"""
+    return '\n\n'.join((
+        OUTLINE_UNIVERSAL_SKELETON,
+        OUTLINE_OPTIONAL_TOPICS,
+        genre_body,
+    ))
+
+
+# 对外字典：每个题材 = 通用必填骨架 + 可选专题池 + 题材专属骨架
+OUTLINE_GENRE_SKELETONS_DICT = {
+    key: _compose_outline_genre_layer(body) for key, body in _GENRE_BODIES.items()
 }

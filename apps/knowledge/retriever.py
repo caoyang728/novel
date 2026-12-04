@@ -23,12 +23,14 @@ DEFAULT_SIMILARITY_THRESHOLD = 0.5
 
 COS_DISTANCE_TO_SIMILARITY = 1.0  # 余弦距离转相似度（相似度 = 1 - distance）
 
-# 文档类型默认权重（保持和原 Milvus 版完全一致）
+# 参与检索的文档类型白名单：卷 / 随手记已退出向量检索
+INDEXED_DOC_TYPES = ('outline', 'worldview', 'character', 'chapter', 'timeline_event')
+
+# 文档类型默认权重（卷 / 随手记不参与向量检索，故不在表内）
 DEFAULT_DOC_TYPE_WEIGHTS = {
     "character": 1.3,
     "worldview": 1.2,
     "outline": 1.15,
-    "volume": 1.05,
     "chapter": 1.0,
 }
 
@@ -76,13 +78,16 @@ class KnowledgeRetriever:
         embedding = self._embed_query(query)
         if embedding is None:
             return []
-        qs = KnowledgeVector.objects.filter(project_id=project_id)
+        qs = KnowledgeVector.objects.filter(
+            project_id=project_id, doc_type__in=INDEXED_DOC_TYPES
+        )
         if doc_types:
             types = [t for t in doc_types if t]
             if types:
                 qs = qs.filter(doc_type__in=types)
+        # 必须用 annotate（而非 alias）：alias 不写入 SELECT，行对象上取不到 cos_dist
         qs = (
-            qs.alias(cos_dist=CosineDistance('embedding', embedding))
+            qs.annotate(cos_dist=CosineDistance('embedding', embedding))
               .order_by('cos_dist')[:top_k * 3]
         )
         doc_weights = weights or DEFAULT_DOC_TYPE_WEIGHTS
@@ -106,13 +111,24 @@ class KnowledgeRetriever:
                                    top_k: int = DEFAULT_TOP_K,
                                    threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
                                    character_id: int | None = None,
-                                   outline_version_id: int | None = None) -> list[tuple[str, float, str]]:
+                                   outline_version_id: int | None = None,
+                                   worldview_version: int | None = None,
+                                   volume_version_id: int | None = None) -> list[tuple[str, float, str]]:
         """给 LLM 生成上下文用：返回 [(doc_type, score, content), ...]。
 
-        outline_version_id: 指定要检索的大纲版本（None=不过滤，兼容旧调用）。
+        版本参数用于「同一份文档存在多个版本向量」时收窄结果（None = 不过滤）：
+        - outline_version_id: 大纲版本（取 `metadata.outline_version_id`）
+        - worldview_version: 世界观版本号（取 `metadata.version`）
+        - volume_version_id: 卷版本（取 `metadata.volume_version_id`，作用于
+          character / timeline_event 两类下游文档——它们是「故事世界的投影」，
+          跨版本共用会互相污染）
+        默认值解析见 `resolve_default_version_filters`。
         """
         qs_parts: list[tuple[str, float, str]] = []
-        results = self.search(query, project_id, top_k=top_k, threshold=threshold)
+        # 候选放大：版本过滤发生在向量检索之后，若先按 top_k 截断再过滤，
+        # 多版本共存时会被其他版本的片段挤占名额（最终结果远少于 top_k）。
+        # 放大后先过滤再截断，不过滤版本的调用最终结果不变。
+        results = self.search(query, project_id, top_k=top_k * 3, threshold=threshold)
         if character_id is not None:
             # 额外拉一次聚焦到 character_id 的段落（metadata->>character_id = ?）
             extra = self._search_character_aware(project_id, query, character_id,
@@ -126,9 +142,20 @@ class KnowledgeRetriever:
             results = [r for r in results
                        if r.doc_type != 'outline'
                        or r.metadata.get('outline_version_id') == outline_version_id]
+        # 世界观版本过滤：与大纲同款（Python 侧过滤）
+        if worldview_version is not None:
+            results = self._filter_by_version(results, 'worldview', worldview_version)
+        # 卷版本过滤：下游文档（角色 / 时间线事件）按所属卷版本收窄
+        if volume_version_id is not None:
+            results = self._filter_by_version(
+                results, ('character', 'timeline_event'), volume_version_id,
+                metadata_key='volume_version_id', keep_unlabeled=False,
+            )
         # Rerank：如果启用了 reranker，用语义重排替换向量距离排序
         if self.reranker and results:
             results = self._apply_rerank(query, results, top_k)
+        # 统一截断：过滤 / 重排之后才截断，保证版本收窄后仍能凑满 top_k
+        results = results[:top_k]
         for r in results:
             content = self._content_with_metadata_label(r)
             qs_parts.append((r.doc_type, r.relevance_score, content))
@@ -206,6 +233,37 @@ class KnowledgeRetriever:
         )
 
     @staticmethod
+    def _filter_by_version(results: list[KnowledgeSearchResult],
+                           doc_type: str | tuple,
+                           version: int,
+                           metadata_key: str = 'version',
+                           keep_unlabeled: bool = True) -> list[KnowledgeSearchResult]:
+        """按 `metadata.<metadata_key>` 收窄某类文档的检索结果
+
+        `keep_unlabeled=True`（默认）：历史向量（`metadata` 里还没有该字段，即本次
+        改造前索引的数据）予以**保留**，避免部署后立刻出现检索缺失；跑一次
+        `rebuild_knowledge` 补齐字段后即自然收窄。
+
+        `keep_unlabeled=False`：严格收窄。卷版本维度使用严格模式——未标注版本的
+        下游文档（含未绑定的 NULL）一律不进上下文，否则「跨版本污染」这一根本
+        问题仍然存在（见 plan-volume-version-tree.md §1.2）。
+        """
+        doc_types = (doc_type,) if isinstance(doc_type, str) else tuple(doc_type)
+        result = []
+        for r in results:
+            if r.doc_type not in doc_types:
+                result.append(r)
+                continue
+            value = r.metadata.get(metadata_key)
+            if value is None:
+                if keep_unlabeled:
+                    result.append(r)
+                continue
+            if value == version:
+                result.append(r)
+        return result
+
+    @staticmethod
     def _content_with_metadata_label(r: KnowledgeSearchResult) -> str:
         """把结构化元信息拼到 content 前面，方便 LLM 知道这一段出自哪里。"""
         labels = []
@@ -214,15 +272,14 @@ class KnowledgeRetriever:
                 labels.append(f"第{r.volume_number}卷")
             if r.chapter_number is not None:
                 labels.append(f"第{r.chapter_number}章")
-        elif r.doc_type == 'volume':
-            if r.volume_number is not None:
-                labels.append(f"第{r.volume_number}卷")
         elif r.doc_type == 'character' and r.character_name:
             labels.append(f"角色[{r.character_name}]")
         elif r.doc_type == 'worldview' and r.worldview_category:
             labels.append(f"世界观[{r.worldview_category}]")
         elif r.doc_type == 'outline':
             labels.append("大纲")
+        elif r.doc_type == 'timeline_event':
+            labels.append("时间线事件")
         prefix = f"[{' '.join(labels)}]" if labels else ""
         return f"{prefix}{r.content}" if prefix else r.content
 
@@ -245,7 +302,7 @@ class KnowledgeRetriever:
         qs = (
             KnowledgeVector.objects
             .filter(Q(project_id=project_id) & (doc_type_q | chapter_q))
-            .alias(cos_dist=CosineDistance('embedding', embedding))
+            .annotate(cos_dist=CosineDistance('embedding', embedding))
             .order_by('cos_dist')
         )[:top_k * 2]
         doc_weights = DEFAULT_DOC_TYPE_WEIGHTS.copy()
@@ -269,7 +326,9 @@ class KnowledgeRetriever:
         tokens = [t.strip() for t in self._split_keywords(query) if t.strip()]
         if not tokens:
             return []
-        qs = KnowledgeVector.objects.filter(project_id=project_id)
+        qs = KnowledgeVector.objects.filter(
+            project_id=project_id, doc_type__in=INDEXED_DOC_TYPES
+        )
         if doc_types:
             types = [t for t in doc_types if t]
             if types:
@@ -324,3 +383,43 @@ class KnowledgeRetriever:
             seen.add(t)
             result.append(t)
         return result
+
+
+def resolve_default_version_filters(project, outline=None, volume_version=None) -> dict:
+    """解析知识库检索的「默认版本」过滤条件
+
+    同一份文档在向量库里可能存在多个版本（大纲多版本、世界观多锁定版本），
+    检索时必须按版本收窄，否则同一份文档的多个版本会一起进 LLM 上下文。默认口径：
+
+    - 大纲 / 世界观：最新的**已锁定**版本（未锁定本就不入向量库）
+    - 传入 `volume_version` 时：大纲解析为「该卷版本所绑定的大纲」，世界观解析为
+      「该大纲所绑定的世界观版本」，并额外返回 `volume_version_id` 供下游文档
+      （角色 / 时间线事件）收窄（见 plan-volume-version-tree.md §1.4）
+    - 仅传入 `outline` 时：世界观版本解析为「该大纲所绑定的世界观版本」（P3）
+
+    返回值可直接展开传给 `KnowledgeRetriever.search_project_with_scores(**filters)`。
+    """
+    from apps.outline.models import Outline
+    from apps.worldview.models import WorldView
+
+    volume_version_id = volume_version.pk if volume_version is not None else None
+    if volume_version is not None and volume_version.outline_id:
+        outline = volume_version.outline
+
+    if outline is None:
+        outline = Outline.objects.filter(
+            project=project, is_locked=True, is_deleted=False
+        ).order_by('-version').first()
+
+    # 世界观版本：优先取大纲绑定的版本，回退「最新锁定版本」
+    worldview = outline.worldview if outline is not None and outline.worldview_id else None
+    if worldview is None:
+        worldview = WorldView.objects.filter(
+            project=project, is_locked=True, is_deleted=False
+        ).order_by('-version').first()
+
+    return {
+        'outline_version_id': outline.pk if outline else None,
+        'worldview_version': worldview.version if worldview else None,
+        'volume_version_id': volume_version_id,
+    }

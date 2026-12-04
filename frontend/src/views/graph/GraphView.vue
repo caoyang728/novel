@@ -1,18 +1,31 @@
 <template>
   <div class="graph-view">
-    <Teleport defer to="#header-right-teleport">
-      <AppButton variant="accent" @click="doRebuild">
+    <Teleport
+      defer
+      to="#header-right-teleport"
+    >
+      <AppButton
+        variant="accent"
+        @click="doRebuild"
+      >
         重建图谱
       </AppButton>
     </Teleport>
-    <div v-loading="loading" class="graph-body">
+    <div
+      v-loading="loading"
+      class="graph-body"
+    >
       <!-- 空状态 -->
       <EmptyState
         v-if="!loading && (!nodes.length)"
         icon="Share"
-        text="暂无图谱数据，重建图谱将从角色数据生成关系网络"
+        :text="emptyText"
       >
-        <AppButton variant="accent" :loading="rebuilding" @click="doRebuild">
+        <AppButton
+          variant="accent"
+          :loading="rebuilding"
+          @click="doRebuild"
+        >
           <el-icon><Refresh /></el-icon> 重建图谱
         </AppButton>
       </EmptyState>
@@ -21,19 +34,43 @@
         <!-- 筛选面板 -->
         <aside class="graph-filters glass-surface">
           <div class="filter-section">
-            <div class="filter-title">节点类型</div>
-            <label v-for="t in nodeTypeFilters" :key="t.value" class="filter-item">
-              <el-checkbox v-model="t.checked" @change="applyFilters" />
-              <span class="filter-dot" :style="{ background: t.color }" />
+            <div class="filter-title">
+              节点类型
+            </div>
+            <label
+              v-for="t in nodeTypeFilters"
+              :key="t.value"
+              class="filter-item"
+            >
+              <el-checkbox
+                v-model="t.checked"
+                @change="applyFilters"
+              />
+              <span
+                class="filter-dot"
+                :style="{ background: t.color }"
+              />
               {{ t.label }}
               <span class="filter-count">({{ t.count }})</span>
             </label>
           </div>
           <div class="filter-section">
-            <div class="filter-title">关系类型</div>
-            <label v-for="t in edgeTypeFilters" :key="t.value" class="filter-item">
-              <el-checkbox v-model="t.checked" @change="applyFilters" />
-              <span class="filter-dot" :style="{ background: edgeColor(t.value) }" />
+            <div class="filter-title">
+              关系类型
+            </div>
+            <label
+              v-for="t in edgeTypeFilters"
+              :key="t.value"
+              class="filter-item"
+            >
+              <el-checkbox
+                v-model="t.checked"
+                @change="applyFilters"
+              />
+              <span
+                class="filter-dot"
+                :style="{ background: edgeColor(t.value) }"
+              />
               {{ t.value }}
               <span class="filter-count">({{ t.count }})</span>
             </label>
@@ -53,30 +90,59 @@
 
         <!-- 节点详情面板 -->
         <transition name="slide-panel">
-          <aside v-if="detail" class="node-detail glass-surface">
+          <aside
+            v-if="detail"
+            class="node-detail glass-surface"
+          >
             <div class="detail-header">
               <div>
-                <div class="detail-name">{{ detail.node.label }}</div>
-                <el-tag :type="detail.node.ntype === 'character' ? 'primary' : 'danger'" size="small">
+                <div class="detail-name">
+                  {{ detail.node.label }}
+                </div>
+                <el-tag
+                  :type="detail.node.ntype === 'character' ? 'primary' : 'danger'"
+                  size="small"
+                >
                   {{ detail.node.ntype === 'character' ? '角色' : '势力' }}
                 </el-tag>
               </div>
-              <AppButton text size="small" @click="closeDetail">
+              <AppButton
+                text
+                size="small"
+                @click="closeDetail"
+              >
                 <el-icon><Close /></el-icon>
               </AppButton>
             </div>
 
-            <div v-if="detail.node.desc" class="detail-desc">{{ detail.node.desc }}</div>
+            <div
+              v-if="detail.node.desc"
+              class="detail-desc"
+            >
+              {{ detail.node.desc }}
+            </div>
 
-            <div v-if="propRows.length" class="detail-props">
-              <div v-for="row in propRows" :key="row.key" class="prop-row">
+            <div
+              v-if="propRows.length"
+              class="detail-props"
+            >
+              <div
+                v-for="row in propRows"
+                :key="row.key"
+                class="prop-row"
+              >
                 <span class="prop-key">{{ row.label }}:</span>
                 <span class="prop-val">{{ row.value }}</span>
               </div>
             </div>
 
-            <div v-if="detail.neighbors.length" class="detail-relations">
-              <div class="relations-title">关系 ({{ detail.neighbors.length }})</div>
+            <div
+              v-if="detail.neighbors.length"
+              class="detail-relations"
+            >
+              <div class="relations-title">
+                关系 ({{ detail.neighbors.length }})
+              </div>
               <div
                 v-for="(rel, idx) in detail.neighbors"
                 :key="idx"
@@ -84,7 +150,11 @@
                 @click="jumpToNeighbor(rel)"
               >
                 <span class="rel-arrow">{{ rel.direction === 'out' ? '→' : '←' }}</span>
-                <el-tag size="small" effect="plain" :style="{ color: edgeColor(rel.edgeType), borderColor: edgeColor(rel.edgeType) }">
+                <el-tag
+                  size="small"
+                  effect="plain"
+                  :style="{ color: edgeColor(rel.edgeType), borderColor: edgeColor(rel.edgeType) }"
+                >
                   {{ rel.edgeType }}
                 </el-tag>
                 <span class="rel-name">{{ rel.node.label }}</span>
@@ -92,7 +162,13 @@
             </div>
 
             <div class="detail-footer">
-              <AppButton variant="accent" size="small" @click="focusNeighborhood">聚焦关系网络</AppButton>
+              <AppButton
+                variant="accent"
+                size="small"
+                @click="focusNeighborhood"
+              >
+                聚焦关系网络
+              </AppButton>
             </div>
           </aside>
         </transition>
@@ -109,12 +185,19 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import { graphApi } from '@/api/graph'
 import { useProjectId } from '@/composables/useProjectId'
+import { useVolumeVersions } from '@/composables/useVolumeVersions'
 import { showSuccess, showError } from '@/utils/notify'
 import { showConfirmModal } from '@/utils/modal'
 
 const setPageHeader = inject('setPageHeader')
 
 const { projectId } = useProjectId()
+// 卷版本上下文（全局，顶栏选择器为唯一入口）：图谱按卷版本隔离
+const {
+  currentId: volumeVersionId,
+  unboundOnly,
+  load: loadVolumeVersionList,
+} = useVolumeVersions(projectId)
 
 const loading = ref(false)
 const rebuilding = ref(false)
@@ -157,13 +240,20 @@ function edgeColor(type) {
   return EDGE_COLORS[type] || '#6b7280'
 }
 
+const emptyText = computed(() => {
+  if (unboundOnly.value) return '项目尚无卷版本，当前展示「未绑定（历史）」存量图谱；重建图谱将从角色数据生成关系网络'
+  return '当前卷版本暂无图谱数据，重建图谱将从角色数据生成关系网络'
+})
+
 // ---- Header 搜索 ----
 const searchInput = ref(null)
 
 async function loadData() {
   loading.value = true
   try {
-    const res = await graphApi.getData(projectId.value)
+    const res = await graphApi.getData(projectId.value, {
+      volume_version_id: volumeVersionId.value || null,
+    })
     if (!res?.success) {
       showError(res?.error || '加载失败')
       return
@@ -263,8 +353,16 @@ function doRebuild() {
 // ---- 监听状态变化 ----
 watch(rebuilding, () => {})
 
-onMounted(() => {
+// 顶栏切换卷版本（全局上下文）→ 关闭详情面板并重新拉取该版本图谱
+watch(volumeVersionId, () => {
+  detail.value = null
+  loadData()
+})
+
+onMounted(async () => {
   setPageHeader('关系图谱', '角色与势力关系可视化')
+  // 先取卷版本列表（校正全局选中值），再按版本拉图谱
+  await loadVolumeVersionList()
   loadData()
 })
 
@@ -282,12 +380,10 @@ onBeforeUnmount(() => {
   position: relative;
   flex-shrink: 0;
 }
-.project-layout:has(.graph-view) .project-content {
+.project-layout:has(.graph-view) .page-body {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  max-width: none;
-  padding: 0;
 }
 </style>
 
@@ -320,7 +416,6 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 12px;
   min-height: 0;
-  padding: 12px;
 }
 
 .graph-filters {
@@ -445,7 +540,7 @@ onBeforeUnmount(() => {
   transition: background var(--transition-fast);
 
   &:hover {
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--overlay-soft);
   }
 }
 

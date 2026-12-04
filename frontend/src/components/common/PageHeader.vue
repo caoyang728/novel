@@ -1,10 +1,18 @@
 <template>
   <div class="page-header">
-    <div class="page-header-left">
-      <h1 class="page-title">{{ title }}</h1>
-      <p v-if="subtitle" class="page-subtitle">{{ subtitle }}</p>
-    </div>
-    <div v-if="$slots.actions" class="page-header-actions">
+    <h1 class="page-title">
+      {{ title }}
+    </h1>
+    <p
+      v-if="subtitle"
+      class="page-subtitle"
+    >
+      {{ subtitle }}
+    </p>
+    <div
+      v-if="$slots.actions"
+      class="page-header-actions"
+    >
       <slot name="actions" />
     </div>
   </div>
@@ -21,14 +29,8 @@ defineProps({
 .page-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-lg);
   gap: var(--space-md);
-}
-
-.page-header-left {
-  flex: 1;
-  min-width: 0;
+  margin-bottom: var(--space-lg);
 }
 
 .page-title {
@@ -42,13 +44,14 @@ defineProps({
 .page-subtitle {
   font-size: 13px;
   color: var(--text-muted);
-  margin: 4px 0 0;
+  margin: 0;
 }
 
 .page-header-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
   flex-shrink: 0;
 }
 </style>

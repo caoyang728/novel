@@ -6,6 +6,8 @@ worldview 接口测试
     python manage.py test apps.worldview.tests.test_views.WorldviewModelTest --keepdb
     python manage.py test apps.worldview.tests.test_views.WorldviewApplyPatchTest --keepdb
     python manage.py test apps.worldview.tests.test_views.WorldviewApiGetPutTest --keepdb
+    python manage.py test apps.worldview.tests.test_views.WorldviewStreamApiTest --keepdb
+    python manage.py test apps.worldview.tests.test_views.WorldviewFactionExtractApiTest --keepdb
     python manage.py test apps.worldview.tests.test_views.WorldviewVersionApiTest --keepdb
     python manage.py test apps.worldview.tests.test_views.WorldviewUtilsTest --keepdb
 """
@@ -16,12 +18,17 @@ from django.test import TestCase, RequestFactory
 from django.contrib.auth.models import User
 from rest_framework.test import force_authenticate
 
+from agent.llm_client import LLMResponse
+from agent.parsers import ParseError
+
 from apps.project.models import ProjectList as Project
 from apps.worldview.models import WorldView, WorldViewChatHistory
 from apps.worldview.views import (
     _apply_patch_data,
     ApiWorldviewView,
     ApiWorldviewStreamView,
+    # remove: 死代码（前端无入口），2026-09-26 软删除标记（测试保留，直接 as_view() 不依赖路由）
+    RemoveApiWorldviewFactionExtractView,
     ApiWorldviewVersionsView,
     ApiWorldviewVersionSaveView,
     ApiWorldviewVersionUpdateView,
@@ -29,6 +36,7 @@ from apps.worldview.views import (
     ApiWorldviewVersionLockView,
     ApiWorldviewVersionUnlockView,
     ApiWorldviewVersionDeleteView,
+    ApiWorldviewVersionRestoreView,
 )
 from apps.worldview.utils import get_worldview_context
 
@@ -43,10 +51,10 @@ def _create_project(user, title='测试项目', genre='xuanhuan'):
     return Project.objects.create(user=user, title=title, genre=genre, description='测试')
 
 
-def _create_worldview(project, version=1, content='', title='', is_finalized=False, **kwargs):
+def _create_worldview(project, version=1, content='', title='', is_locked=False, **kwargs):
     return WorldView.objects.create(
         project=project, version=version, content=content, title=title,
-        is_finalized=is_finalized, **kwargs,
+        is_locked=is_locked, **kwargs,
     )
 
 
@@ -55,6 +63,46 @@ def _create_chat_history(worldview, role='user', content='test', options=None):
         worldview=worldview, role=role, content=content,
         options=options or [],
     )
+
+
+class _FakeLLMClient:
+    """测试用 LLM 客户端：按预设序列产出 `LLMResponse`，并记录调用参数"""
+
+    def __init__(self, items=None, invoke_result=None, invoke_error=None,
+                 stream_error=None):
+        self.items = items or []
+        self.invoke_result = invoke_result
+        self.invoke_error = invoke_error
+        self.stream_error = stream_error
+        self.calls = []
+
+    def stream_structured(self, messages, **kwargs):
+        self.calls.append({'method': 'stream_structured', 'messages': messages, 'kwargs': kwargs})
+        if self.stream_error is not None:
+            raise self.stream_error
+        for item in self.items:
+            yield item
+
+    def invoke(self, messages, **kwargs):
+        self.calls.append({'method': 'invoke', 'messages': messages, 'kwargs': kwargs})
+        if self.invoke_error is not None:
+            raise self.invoke_error
+        return self.invoke_result
+
+
+def _read_sse(response):
+    """消费 StreamingHttpResponse，返回解析后的事件列表"""
+    raw = b''.join(response.streaming_content).decode('utf-8')
+    events = []
+    for line in raw.split('\n'):
+        line = line.strip()
+        if line.startswith('data: '):
+            events.append(json.loads(line[len('data: '):]))
+    return events
+
+
+def _event_types(events):
+    return [e.get('type') for e in events]
 
 
 # ============ 模型测试 ============
@@ -77,7 +125,7 @@ class WorldviewModelTest(TestCase):
         self.assertEqual(doc.title, '测试世界观')
         self.assertEqual(doc.content, '# 世界观\n\n测试内容')
         self.assertEqual(doc.faction_index, [])
-        self.assertFalse(doc.is_finalized)
+        self.assertFalse(doc.is_locked)
         self.assertFalse(doc.is_deleted)
         self.assertEqual(doc.last_question, '')
         self.assertEqual(doc.last_options, [])
@@ -244,14 +292,16 @@ class WorldviewApplyPatchTest(TestCase):
         result = _apply_patch_data(data, '')
         self.assertEqual(result['title'], '我的世界观')
 
-    def test_question_and_options_passed_through(self):
-        """question 和 options 原样传递"""
+    def test_reply_question_and_options_passed_through(self):
+        """reply / question / options 原样传递（reply 与 question 分开）"""
         data = {
             'patch_list': [],
+            'reply': '已补充境界体系。',
             'question': '你想要什么？',
             'options': ['选项A', '选项B'],
         }
         result = _apply_patch_data(data, '内容')
+        self.assertEqual(result['reply'], '已补充境界体系。')
         self.assertEqual(result['question'], '你想要什么？')
         self.assertEqual(result['options'], ['选项A', '选项B'])
 
@@ -410,6 +460,218 @@ class WorldviewApiGetPutTest(TestCase):
         self.assertEqual(doc.content, '原始内容')
 
 
+# ============ 流式构建 API 测试 ============
+
+@patch('apps.worldview.views.close_old_connections')
+class WorldviewStreamApiTest(TestCase):
+    """世界观对话流式构建 API 测试（统一协议：status / chunk / complete / error）"""
+
+    def setUp(self):
+        self.user = _create_user()
+        self.project = _create_project(self.user)
+        self.factory = RequestFactory()
+
+    def _post(self, data, project_id=None):
+        request = self.factory.post(
+            f'/api/projects/{self.project.id}/worldviews/stream/',
+            data=data, content_type='application/json',
+        )
+        force_authenticate(request, user=self.user)
+        return ApiWorldviewStreamView.as_view()(request, project_id=project_id or self.project.id)
+
+    def test_empty_message_returns_error(self, mock_close):
+        """空消息直接返回错误 JSON"""
+        response = self._post({'message': '   '})
+        data = json.loads(response.content)
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(data['success'])
+        self.assertIn('消息不能为空', data['error'])
+
+    def test_project_not_found(self, mock_close):
+        """项目不存在返回 404"""
+        response = self._post({'message': '生成'}, project_id=99999)
+        self.assertEqual(response.status_code, 404)
+
+    @patch('apps.worldview.views.get_llm_client')
+    def test_success_emits_status_chunk_complete(self, mock_get, mock_close):
+        """成功链路：status → chunk（文档分片）→ complete（扁平）"""
+        fake = _FakeLLMClient(items=[
+            LLMResponse(type='chunk', data='{"patch_list": ['),
+            LLMResponse(type='status', data='正在生成世界观…'),
+            LLMResponse(type='json', data={
+                'patch_list': [{'old_snippet': '', 'new_snippet': '# 世界\n\n灵气复苏'}],
+                'reply': '已为你创建世界观初始框架。',
+                'question': '接下来补充什么？',
+                'options': ['修炼体系', '势力分布'],
+            }),
+        ])
+        mock_get.return_value = fake
+
+        events = _read_sse(self._post({'message': '生成世界观'}))
+
+        event_types = _event_types(events)
+        self.assertEqual(event_types[-1], 'complete')
+        # chunk 事件包含原始 JSON 流和文档分片（流式感知 + 最终内容）
+        chunk_events = [e for e in events if e['type'] == 'chunk']
+        self.assertTrue(len(chunk_events) > 0)
+        all_chunk_text = ''.join(e['content'] for e in chunk_events)
+        self.assertIn('# 世界\n\n灵气复苏', all_chunk_text)
+        # complete 为扁平结构
+        complete = events[-1]
+        self.assertEqual(complete['reply'], '已为你创建世界观初始框架。')
+        self.assertEqual(complete['question'], '接下来补充什么？')
+        self.assertEqual(complete['content'], '# 世界\n\n灵气复苏')
+        self.assertEqual(complete['options'], ['修炼体系', '势力分布'])
+        self.assertEqual(complete['edits_applied'], 1)
+        self.assertEqual(complete['edits_total'], 1)
+
+        # 聊天历史：用户消息 + 助手消息各一条；助手消息 content 存 reply + question
+        doc = WorldView.objects.get(project=self.project)
+        histories = list(
+            WorldViewChatHistory.objects.filter(worldview=doc)
+            .order_by('id').values_list('role', 'content')
+        )
+        self.assertEqual([h[0] for h in histories], ['user', 'assistant'])
+        self.assertEqual(histories[1][1], '已为你创建世界观初始框架。\n\n接下来补充什么？')
+
+    @patch('apps.worldview.views.get_llm_client')
+    def test_no_change_emits_no_chunks(self, mock_get, mock_close):
+        """补丁未改动文档时不推 chunk，仅 complete"""
+        _create_worldview(self.project, version=1, content='# 已存在')
+        mock_get.return_value = _FakeLLMClient(items=[
+            LLMResponse(type='json', data={'patch_list': []}),
+        ])
+
+        events = _read_sse(self._post({'message': '看看'}))
+
+        self.assertEqual(_event_types(events), ['complete'])
+        self.assertEqual(events[0]['content'], '# 已存在')
+
+    @patch('apps.worldview.views.get_llm_client')
+    def test_current_content_used_as_patch_base(self, mock_get, mock_close):
+        """前端传入的 current_content 作为补丁基准"""
+        mock_get.return_value = _FakeLLMClient(items=[
+            LLMResponse(type='json', data={
+                'patch_list': [{'old_snippet': '旧设定', 'new_snippet': '新设定'}],
+            }),
+        ])
+
+        events = _read_sse(self._post({
+            'message': '修改设定',
+            'current_content': '# 旧设定',
+        }))
+
+        self.assertEqual(events[-1]['content'], '# 新设定')
+
+    @patch('apps.worldview.views.get_llm_client')
+    def test_messages_include_history_and_input(self, mock_get, mock_close):
+        """system + 历史消息 + 当前用户输入 组装正确"""
+        fake = _FakeLLMClient(items=[LLMResponse(type='json', data={'patch_list': []})])
+        mock_get.return_value = fake
+
+        _read_sse(self._post({
+            'message': '继续',
+            'messages': [
+                {'role': 'user', 'content': '你好'},
+                {'role': 'assistant', 'content': '你好，请说'},
+            ],
+            'current_content': '# 标题',
+        }))
+
+        sent = fake.calls[0]['messages']
+        self.assertEqual([m[0] for m in sent], ['system', 'user', 'assistant', 'user'])
+        self.assertIn('# 标题', sent[0][1])
+        self.assertIn('继续', sent[-1][1])
+
+    @patch('apps.worldview.views.get_llm_client')
+    def test_parse_error_emits_error_event(self, mock_get, mock_close):
+        """三轮容错耗尽抛 ParseError → error 事件透传用户文案"""
+        mock_get.return_value = _FakeLLMClient(
+            stream_error=ParseError('AI 多次输出格式异常，请重新发送消息或稍后再试'),
+        )
+
+        events = _read_sse(self._post({'message': '生成'}))
+
+        self.assertEqual(events[-1]['type'], 'error')
+        self.assertIn('格式异常', events[-1]['message'])
+
+
+# ============ 阵营提取 API 测试 ============
+
+class WorldviewFactionExtractApiTest(TestCase):
+    """阵营索引提取 API 测试"""
+
+    def setUp(self):
+        self.user = _create_user()
+        self.project = _create_project(self.user)
+        self.factory = RequestFactory()
+
+    def _post(self, project_id=None):
+        request = self.factory.post(
+            f'/api/projects/{self.project.id}/worldviews/factions/extract/',
+            data={}, content_type='application/json',
+        )
+        force_authenticate(request, user=self.user)
+        # remove: 死代码（前端无入口），2026-09-26 软删除标记（测试保留，直接引用重命名后的视图）
+        return RemoveApiWorldviewFactionExtractView.as_view()(
+            request, project_id=project_id or self.project.id
+        )
+
+    def test_empty_doc_returns_empty(self):
+        """文档为空时返回空阵营列表与提示"""
+        _create_worldview(self.project, version=1, content='   ')
+        response = self._post()
+        data = json.loads(response.content)
+        self.assertTrue(data['success'])
+        self.assertEqual(data['faction_index'], [])
+        self.assertIn('文档为空', data['message'])
+
+    @patch('apps.worldview.views.get_llm_client')
+    def test_extract_success_saves_index(self, mock_get, *args):
+        """正常提取并清洗结构后写入 faction_index"""
+        doc = _create_worldview(self.project, version=1, content='# 世界观\n## 蜀国\n### 主战派')
+        mock_get.return_value = _FakeLLMClient(invoke_result=LLMResponse(
+            type='text',
+            data='[{"name": "蜀国", "subs": ["主战派", "  "]}, {"name": "曹魏"}]',
+        ))
+
+        response = self._post()
+        data = json.loads(response.content)
+
+        self.assertTrue(data['success'])
+        self.assertEqual(data['faction_index'], [
+            {'name': '蜀国', 'subs': ['主战派']},
+            {'name': '曹魏', 'subs': []},
+        ])
+        doc.refresh_from_db()
+        self.assertEqual(doc.faction_index, data['faction_index'])
+
+    @patch('apps.worldview.views.get_llm_client')
+    def test_extract_invalid_json_returns_empty(self, mock_get, *args):
+        """LLM 输出非法 JSON 时回退为空列表"""
+        _create_worldview(self.project, version=1, content='# 世界观')
+        mock_get.return_value = _FakeLLMClient(
+            invoke_result=LLMResponse(type='text', data='[这不是合法 JSON]'),
+        )
+
+        data = json.loads(self._post().content)
+
+        self.assertTrue(data['success'])
+        self.assertEqual(data['faction_index'], [])
+
+    @patch('apps.worldview.views.get_llm_client')
+    def test_extract_error_returns_error(self, mock_get, *args):
+        """LLM 调用异常时返回错误"""
+        _create_worldview(self.project, version=1, content='# 世界观')
+        mock_get.return_value = _FakeLLMClient(invoke_error=RuntimeError('boom'))
+
+        response = self._post()
+        data = json.loads(response.content)
+
+        self.assertFalse(data['success'])
+        self.assertIn('提取失败', data['error'])
+
+
 # ============ 版本管理 API 测试 ============
 
 class WorldviewVersionApiTest(TestCase):
@@ -549,7 +811,7 @@ class WorldviewVersionApiTest(TestCase):
 
     def test_load_version(self):
         """GET 加载指定版本"""
-        doc = _create_worldview(self.project, version=2, content='v2内容', is_finalized=True)
+        doc = _create_worldview(self.project, version=2, content='v2内容', is_locked=True)
         doc.last_question = '你想做什么？'
         doc.last_options = ['选项A', '选项B']
         doc.save()
@@ -559,7 +821,7 @@ class WorldviewVersionApiTest(TestCase):
         self.assertTrue(data['success'])
         self.assertEqual(data['content'], 'v2内容')
         self.assertEqual(data['version_number'], 2)
-        self.assertTrue(data['is_finalized'])
+        self.assertTrue(data['is_locked'])
         self.assertEqual(data['last_question'], '你想做什么？')
         self.assertEqual(data['last_options'], ['选项A', '选项B'])
 
@@ -582,13 +844,13 @@ class WorldviewVersionApiTest(TestCase):
         response = ApiWorldviewVersionLockView.as_view()(request, project_id=self.project.id, version_id=doc.id)
         data = json.loads(response.content)
         self.assertTrue(data['success'])
-        self.assertTrue(data['is_finalized'])
+        self.assertTrue(data['is_locked'])
         doc.refresh_from_db()
-        self.assertTrue(doc.is_finalized)
+        self.assertTrue(doc.is_locked)
 
     def test_unlock_version(self):
         """POST 解锁版本"""
-        doc = _create_worldview(self.project, version=1, is_finalized=True)
+        doc = _create_worldview(self.project, version=1, is_locked=True)
         request = self._auth_request(
             'post',
             f'/api/projects/{self.project.id}/worldviews/versions/{doc.id}/unlock/',
@@ -596,9 +858,27 @@ class WorldviewVersionApiTest(TestCase):
         response = ApiWorldviewVersionUnlockView.as_view()(request, project_id=self.project.id, version_id=doc.id)
         data = json.loads(response.content)
         self.assertTrue(data['success'])
-        self.assertFalse(data['is_finalized'])
+        self.assertFalse(data['is_locked'])
         doc.refresh_from_db()
-        self.assertFalse(doc.is_finalized)
+        self.assertFalse(doc.is_locked)
+
+    def test_unlock_version_referenced_by_outline_error(self):
+        """被大纲引用时禁止解锁（R6）"""
+        from apps.outline.models import Outline
+        doc = _create_worldview(self.project, version=1, is_locked=True)
+        Outline.objects.create(
+            project=self.project, worldview=doc, version=1, content='大纲内容',
+        )
+        request = self._auth_request(
+            'post',
+            f'/api/projects/{self.project.id}/worldviews/versions/{doc.id}/unlock/',
+        )
+        response = ApiWorldviewVersionUnlockView.as_view()(request, project_id=self.project.id, version_id=doc.id)
+        data = json.loads(response.content)
+        self.assertFalse(data['success'])
+        self.assertIn('1 个大纲版本引用', data['error'])
+        doc.refresh_from_db()
+        self.assertTrue(doc.is_locked)
 
     def test_lock_version_not_found(self):
         """锁定不存在的版本返回错误"""
@@ -623,8 +903,8 @@ class WorldviewVersionApiTest(TestCase):
         self.assertTrue(doc.is_deleted)
 
     def test_delete_finalized_version_error(self):
-        """已定稿版本不能删除"""
-        doc = _create_worldview(self.project, version=1, is_finalized=True)
+        """已锁定版本不能删除"""
+        doc = _create_worldview(self.project, version=1, is_locked=True)
         request = self._auth_request(
             'post',
             f'/api/projects/{self.project.id}/worldviews/versions/{doc.id}/delete/',
@@ -632,9 +912,73 @@ class WorldviewVersionApiTest(TestCase):
         response = ApiWorldviewVersionDeleteView.as_view()(request, project_id=self.project.id, version_id=doc.id)
         data = json.loads(response.content)
         self.assertFalse(data['success'])
-        self.assertIn('定稿', data['error'])
+        self.assertIn('锁定', data['error'])
         doc.refresh_from_db()
         self.assertFalse(doc.is_deleted)
+
+    def test_delete_version_referenced_by_outline_cascade(self):
+        """删除时被大纲引用不再拦截，级联软删世界观 + 其下大纲（R6 移除）"""
+        from apps.outline.models import Outline
+        doc = _create_worldview(self.project, version=1)
+        outline = Outline.objects.create(
+            project=self.project, worldview=doc, version=1, content='大纲内容',
+        )
+        request = self._auth_request(
+            'post',
+            f'/api/projects/{self.project.id}/worldviews/versions/{doc.id}/delete/',
+        )
+        response = ApiWorldviewVersionDeleteView.as_view()(request, project_id=self.project.id, version_id=doc.id)
+        data = json.loads(response.content)
+        self.assertTrue(data['success'])
+        doc.refresh_from_db()
+        outline.refresh_from_db()
+        self.assertTrue(doc.is_deleted)
+        self.assertIsNotNone(doc.deleted_at)
+        # 级联：其下大纲也打标
+        self.assertTrue(outline.is_deleted)
+
+    def test_restore_version_cascade(self):
+        """恢复世界观：向下恢复其下全部大纲（连带卷）"""
+        from apps.outline.models import Outline
+        from apps.volume.models import VolumeVersion
+        doc = _create_worldview(self.project, version=1)
+        outline = Outline.objects.create(
+            project=self.project, worldview=doc, version=1, content='大纲内容',
+        )
+        vv = VolumeVersion.objects.create(
+            project=self.project, outline=outline, version=1,
+        )
+        # 先删除 → restore 再恢复
+        request = self._auth_request(
+            'post',
+            f'/api/projects/{self.project.id}/worldviews/versions/{doc.id}/delete/',
+        )
+        ApiWorldviewVersionDeleteView.as_view()(request, project_id=self.project.id, version_id=doc.id)
+        request = self._auth_request(
+            'post',
+            f'/api/projects/{self.project.id}/worldviews/versions/{doc.id}/restore/',
+        )
+        response = ApiWorldviewVersionRestoreView.as_view()(request, project_id=self.project.id, version_id=doc.id)
+        data = json.loads(response.content)
+        self.assertTrue(data['success'])
+        doc.refresh_from_db()
+        outline.refresh_from_db()
+        vv.refresh_from_db()
+        self.assertFalse(doc.is_deleted)
+        self.assertIsNone(doc.deleted_at)
+        self.assertFalse(outline.is_deleted)
+        self.assertFalse(vv.is_deleted)
+
+    def test_restore_version_not_deleted_error(self):
+        """恢复未删除的版本返回错误"""
+        doc = _create_worldview(self.project, version=1)
+        request = self._auth_request(
+            'post',
+            f'/api/projects/{self.project.id}/worldviews/versions/{doc.id}/restore/',
+        )
+        response = ApiWorldviewVersionRestoreView.as_view()(request, project_id=self.project.id, version_id=doc.id)
+        data = json.loads(response.content)
+        self.assertFalse(data['success'])
 
     def test_delete_version_not_found(self):
         """删除不存在的版本返回错误"""

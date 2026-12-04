@@ -1,52 +1,113 @@
 <template>
   <div class="trajectory-panel">
-    <div v-if="loading" v-loading="true" class="trajectory-loading" />
+    <div
+      v-if="loading"
+      v-loading="true"
+      class="trajectory-loading"
+    />
     <template v-else>
-      <div v-if="trajectories.length === 0" class="trajectory-empty">
-        <el-icon :size="32"><Clock /></el-icon>
+      <div
+        v-if="trajectories.length === 0"
+        class="trajectory-empty"
+      >
+        <el-icon :size="32">
+          <Clock />
+        </el-icon>
         <p>暂无角色轨迹记录</p>
         <span>章节定稿后将自动记录角色状态变化</span>
       </div>
-      <div v-else class="trajectory-timeline">
-        <div v-for="(t, idx) in trajectories" :key="t.id" class="traj-item">
-          <div v-if="idx < trajectories.length - 1" class="traj-line" />
+      <div
+        v-else
+        class="trajectory-timeline"
+      >
+        <div
+          v-for="(t, idx) in trajectories"
+          :key="t.id"
+          class="traj-item"
+        >
+          <div
+            v-if="idx < trajectories.length - 1"
+            class="traj-line"
+          />
           <div class="traj-content glass-surface">
             <div class="traj-head">
               <span class="traj-title">{{ t.title }}</span>
-              <el-tag size="small" :type="sourceTagType(t.source)" effect="plain" round>
+              <el-tag
+                size="small"
+                :type="sourceTagType(t.source)"
+                effect="plain"
+                round
+              >
                 {{ sourceLabel(t.source) }}
               </el-tag>
-              <span v-if="t.start_time" class="traj-time">
+              <span
+                v-if="t.start_time"
+                class="traj-time"
+              >
                 {{ t.start_time }}{{ t.end_time ? ' ~ ' + t.end_time : '' }}
               </span>
             </div>
-            <div v-if="t.chapter_ids && t.chapter_ids.length > 0" class="traj-chapters">
+            <div
+              v-if="t.chapter_ids && t.chapter_ids.length > 0"
+              class="traj-chapters"
+            >
               <el-icon><Document /></el-icon>
               涉及章节: {{ t.chapter_ids.join(', ') }}
             </div>
-            <div v-if="t.details?.description" class="traj-description">
+            <div
+              v-if="t.details?.description"
+              class="traj-description"
+            >
               {{ t.details.description }}
             </div>
-            <div v-if="t.details?.location || t.details?.emotional_state || t.details?.power_level" class="traj-details">
-              <span v-if="t.details.location" class="traj-detail">
+            <div
+              v-if="t.details?.location || t.details?.emotional_state || t.details?.power_level"
+              class="traj-details"
+            >
+              <span
+                v-if="t.details.location"
+                class="traj-detail"
+              >
                 <el-icon><Location /></el-icon> {{ t.details.location }}
               </span>
-              <span v-if="t.details.power_level" class="traj-detail">
+              <span
+                v-if="t.details.power_level"
+                class="traj-detail"
+              >
                 <el-icon><Histogram /></el-icon> {{ t.details.power_level }}
               </span>
-              <span v-if="t.details.emotional_state" class="traj-detail">
+              <span
+                v-if="t.details.emotional_state"
+                class="traj-detail"
+              >
                 <el-icon><ChatDotRound /></el-icon> {{ t.details.emotional_state }}
               </span>
             </div>
-            <div v-if="t.details?.key_events && t.details.key_events.length > 0" class="traj-events">
-              <div class="traj-events-label">关键事件：</div>
-              <div class="traj-events-text">{{ formatKeyEvents(t.details.key_events) }}</div>
+            <div
+              v-if="t.details?.key_events && t.details.key_events.length > 0"
+              class="traj-events"
+            >
+              <div class="traj-events-label">
+                关键事件：
+              </div>
+              <div class="traj-events-text">
+                {{ formatKeyEvents(t.details.key_events) }}
+              </div>
             </div>
             <div class="traj-actions">
-              <AppButton size="small" text @click="$emit('edit', t)">
+              <AppButton
+                size="small"
+                text
+                @click="$emit('edit', t)"
+              >
                 <el-icon><Edit /></el-icon> 编辑
               </AppButton>
-              <AppButton size="small" text variant="danger" @click="deleteTrajectory(t)">
+              <AppButton
+                size="small"
+                text
+                variant="danger"
+                @click="deleteTrajectory(t)"
+              >
                 <el-icon><Delete /></el-icon> 删除
               </AppButton>
             </div>
@@ -218,7 +279,7 @@ defineExpose({
   color: var(--text-muted);
   margin-bottom: 8px;
   padding: 4px 8px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--overlay-weak);
   border-radius: 4px;
 }
 

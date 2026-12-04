@@ -1,5 +1,5 @@
 /**
- * 版本管理 composable — 版本列表/加载/定稿/删除
+ * 版本管理 composable — 版本列表/加载/锁定/删除
  */
 import { ref } from 'vue'
 import { showConfirmModal } from '@/utils/modal'
@@ -10,9 +10,9 @@ export function useVersions(options = {}) {
     fetchVersions,
     fetchVersionDetail,
     deleteVersionApi,
-    finalizeVersionApi,
+    lockVersionApi,
     onDeleteSuccess,
-    onFinalizeSuccess,
+    onLockSuccess,
   } = options
 
   // ---- State ----
@@ -90,22 +90,22 @@ export function useVersions(options = {}) {
   }
 
   /**
-   * 定稿版本（带确认弹窗）
+   * 锁定版本（带确认弹窗）
    */
-  function confirmFinalizeVersion(version) {
+  function confirmLockVersion(version) {
     showConfirmModal({
-      title: '定稿版本',
-      message: `确定要定稿版本 "${version.version_number || version.name}" 吗？定稿后将不可修改。`,
-      confirmText: '定稿',
+      title: '锁定版本',
+      message: `确定要锁定版本 "${version.version_number || version.name}" 吗？锁定后将不可修改。`,
+      confirmText: '锁定',
       onConfirm: async (close) => {
         try {
-          await finalizeVersionApi(version.id)
-          showSuccess('版本已定稿')
+          await lockVersionApi(version.id)
+          showSuccess('版本已锁定')
           close()
           await loadVersions()
-          onFinalizeSuccess?.(version)
+          onLockSuccess?.(version)
         } catch (err) {
-          showError('定稿失败')
+          showError('锁定失败')
         }
       },
     })
@@ -122,6 +122,6 @@ export function useVersions(options = {}) {
     loadVersionDetail,
     selectVersion,
     confirmDeleteVersion,
-    confirmFinalizeVersion,
+    confirmLockVersion,
   }
 }

@@ -67,7 +67,10 @@
     @close="handleClose"
     @closed="handleClosed"
   >
-    <template v-if="$slots.header" #header>
+    <template
+      v-if="$slots.header"
+      #header
+    >
       <slot name="header" />
     </template>
 
@@ -78,7 +81,10 @@
       <slot />
     </div>
 
-    <template v-if="$slots.footer" #footer>
+    <template
+      v-if="$slots.footer"
+      #footer
+    >
       <slot name="footer" />
     </template>
   </el-dialog>
@@ -135,5 +141,8 @@ function handleClosed() {
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+  // 滚到内容尽头时不再把滚动传给外层（弹窗高于视口时外层的 .el-overlay-dialog 可滚动），
+  // 避免整个弹窗被带着跳动
+  overscroll-behavior: contain;
 }
 </style>

@@ -29,7 +29,8 @@ export const worldviewApi = {
   get: (projectId) => api.get(`/api/projects/${projectId}/worldviews/`),
 
   // 提取阵营索引（供角色下拉框）
-  extractFactions: (projectId) => api.post(`/api/projects/${projectId}/worldviews/factions/extract/`, {}),
+  // remove: 死代码（对应后端死链，前端无入口），2026-09-26 软删除标记
+  removeExtractFactions: (projectId) => api.post(`/api/projects/${projectId}/worldviews/factions/extract/`, {}),
 
   // 版本管理
   getList: (projectId) => api.get(`/api/projects/${projectId}/worldviews/versions/`),
@@ -39,4 +40,5 @@ export const worldviewApi = {
   lock: (projectId, versionId) => api.post(`/api/projects/${projectId}/worldviews/versions/${versionId}/lock/`),
   unlock: (projectId, versionId) => api.post(`/api/projects/${projectId}/worldviews/versions/${versionId}/unlock/`),
   remove: (projectId, versionId) => api.post(`/api/projects/${projectId}/worldviews/versions/${versionId}/delete/`),
+  restore: (projectId, versionId) => api.post(`/api/projects/${projectId}/worldviews/versions/${versionId}/restore/`),
 }

@@ -1,6 +1,10 @@
 <template>
   <div class="rel-editor">
-    <div v-for="(rel, index) in modelValue" :key="index" class="rel-row">
+    <div
+      v-for="(rel, index) in modelValue"
+      :key="index"
+      class="rel-row"
+    >
       <el-select
         v-model="rel.targetName"
         filterable
@@ -25,7 +29,12 @@
         class="rel-type"
         placeholder="关系类型"
       >
-        <el-option v-for="t in relationshipTypes" :key="t" :label="t" :value="t" />
+        <el-option
+          v-for="t in relationshipTypes"
+          :key="t"
+          :label="t"
+          :value="t"
+        />
       </el-select>
 
       <el-input
@@ -35,17 +44,29 @@
         maxlength="200"
       />
 
-      <el-button class="rel-del" circle text @click="removeRel(index)">
+      <el-button
+        class="rel-del"
+        circle
+        text
+        @click="removeRel(index)"
+      >
         <el-icon><Delete /></el-icon>
       </el-button>
     </div>
 
-    <el-button class="rel-add" plain @click="addRel">
+    <el-button
+      class="rel-add"
+      plain
+      @click="addRel"
+    >
       <el-icon><Plus /></el-icon>
       添加关系
     </el-button>
 
-    <p v-if="!modelValue.length" class="rel-hint">
+    <p
+      v-if="!modelValue.length"
+      class="rel-hint"
+    >
       暂无人际关系。约定：以当前角色为基准，描述对方相对于本人的关系，保存时系统会自动同步反向关系。
     </p>
   </div>

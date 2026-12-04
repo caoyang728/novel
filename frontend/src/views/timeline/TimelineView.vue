@@ -1,35 +1,96 @@
 <template>
   <div class="timeline-view">
-    <Teleport defer to="#header-right-teleport">
-      <div class="view-mode-toggle">
-        <button :class="['mode-btn', { active: viewMode === 'list' }]" @click="viewMode = 'list'" title="列表视图">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
-          列表
-        </button>
-        <button :class="['mode-btn', { active: viewMode === 'graph' }]" @click="toggleViewMode" title="图谱视图">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16l4-8 4 4 4-8"/></svg>
-          图谱
-        </button>
-      </div>
-      <AppButton variant="ai" @click="runCheck">
-        一致性检查
-      </AppButton>
-      <AppButton variant="success" @click="openAddModal">
-        新增事件
-      </AppButton>
+    <Teleport
+      defer
+      to="#header-right-teleport"
+    >
+      <AppButton variant="accent" @click="openGenModal">AI 生成时间线</AppButton>
+      <AppButton variant="ai" @click="runCheck">一致性检查</AppButton>
+      <AppButton variant="success" @click="openAddModal">新增事件</AppButton>
     </Teleport>
-    <div class="timeline-panel glass-panel" v-loading="loading">
+    <div
+      v-loading="loading"
+      class="timeline-panel glass-panel"
+    >
+      <!-- 视图切换（列表 / 图谱）：放在 body 顶部，避免顶栏内容过多 -->
+      <div class="timeline-toolbar">
+        <div class="view-mode-toggle">
+          <button
+            :class="['mode-btn', { active: viewMode === 'list' }]"
+            title="列表视图"
+            @click="viewMode = 'list'"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
+            列表
+          </button>
+          <button
+            :class="['mode-btn', { active: viewMode === 'graph' }]"
+            title="图谱视图"
+            @click="toggleViewMode"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><path d="M3 3v18h18" /><path d="M7 16l4-8 4 4 4-8" /></svg>
+            图谱
+          </button>
+        </div>
+      </div>
       <!-- 时间线事件流（列表视图） -->
-      <div class="timeline-scroll" v-show="viewMode === 'list'">
+      <div v-show="viewMode === 'list'" class="timeline-scroll">
         <EmptyState
           v-if="filteredEvents.length === 0"
           icon="Clock"
-          :text="searchQuery || timeFilter ? '没有找到匹配的事件' : '暂无时间线事件，点击右上角「新增事件」或「AI 生成时间线」'"
-        />
-        <div v-else class="timeline-track">
-          <div v-for="group in groupedEvents" :key="group.label" class="year-group">
+          :text="searchQuery || timeFilter ? '没有找到匹配的事件' : emptyText"
+        >
+          <!-- 卷版本空状态：从其它卷版本继承时间线（懒复制，D5） -->
+          <div v-if="!searchQuery && !timeFilter && otherVersions.length" class="inherit-hint">
+            <el-select
+              v-model="inheritSourceId"
+              size="small"
+              style="width: 150px"
+              placeholder="选择源卷版本"
+            >
+              <el-option
+                v-for="v in otherVersions"
+                :key="v.id"
+                :label="`卷 v${v.version}`"
+                :value="v.id"
+              />
+            </el-select>
+            <AppButton
+              size="small"
+              variant="ai"
+              :loading="inheriting"
+              :disabled="!inheritSourceId"
+              @click="inheritFromVersion"
+            >
+              继承时间线
+            </AppButton>
+          </div>
+        </EmptyState>
+        <div
+          v-else
+          class="timeline-track"
+        >
+          <div
+            v-for="group in groupedEvents"
+            :key="group.label"
+            class="year-group"
+          >
             <div class="year-marker">
-              <span class="year-dot"></span>
+              <span class="year-dot" />
               <span class="year-label">{{ group.label }}</span>
               <span class="year-count">{{ group.items.length }}</span>
             </div>
@@ -42,31 +103,88 @@
               >
                 <div class="event-card-head">
                   <span class="event-title text-ellipsis">{{ ev.title }}</span>
-                  <el-tag size="small" effect="plain" class="event-time-tag">{{ formatTimeLabel(ev) }}</el-tag>
+                  <el-tag
+                    size="small"
+                    effect="plain"
+                    class="event-time-tag"
+                  >
+                    {{ formatTimeLabel(ev) }}
+                  </el-tag>
                 </div>
-                <div v-if="ev.description" class="event-desc">{{ ev.description }}</div>
+                <div
+                  v-if="ev.description"
+                  class="event-desc"
+                >
+                  {{ ev.description }}
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
       <!-- 图谱视图 -->
-      <div v-show="viewMode === 'graph'" class="timeline-graph-container">
+      <div
+        v-show="viewMode === 'graph'"
+        class="timeline-graph-container"
+      >
         <div class="graph-view-tabs">
-          <button :class="['graph-tab', { active: graphView === 'global' }]" @click="switchGraphView('global')">全局时间线</button>
-          <button :class="['graph-tab', { active: graphView === 'character' }]" @click="switchGraphView('character')">人物时间线</button>
-          <button :class="['graph-tab', { active: graphView === 'location' }]" @click="switchGraphView('location')">地点时间线</button>
+          <button
+            :class="['graph-tab', { active: graphView === 'global' }]"
+            @click="switchGraphView('global')"
+          >
+            全局时间线
+          </button>
+          <button
+            :class="['graph-tab', { active: graphView === 'character' }]"
+            @click="switchGraphView('character')"
+          >
+            人物时间线
+          </button>
+          <button
+            :class="['graph-tab', { active: graphView === 'location' }]"
+            @click="switchGraphView('location')"
+          >
+            地点时间线
+          </button>
         </div>
-        <div v-if="graphView === 'character'" class="graph-filter-bar">
+        <div
+          v-if="graphView === 'character'"
+          class="graph-filter-bar"
+        >
           <span class="graph-filter-label">选择角色：</span>
-          <el-select v-model="graphCharacterId" placeholder="全部角色" clearable size="small" @change="loadGraphData">
-            <el-option v-for="c in characterList" :key="c.id" :label="c.name" :value="c.id" />
+          <el-select
+            v-model="graphCharacterId"
+            placeholder="全部角色"
+            clearable
+            size="small"
+            @change="loadGraphData"
+          >
+            <el-option
+              v-for="c in characterList"
+              :key="c.id"
+              :label="c.name"
+              :value="c.id"
+            />
           </el-select>
         </div>
-        <div v-else-if="graphView === 'location'" class="graph-filter-bar">
+        <div
+          v-else-if="graphView === 'location'"
+          class="graph-filter-bar"
+        >
           <span class="graph-filter-label">选择地点：</span>
-          <el-select v-model="graphLocation" placeholder="全部地点" clearable size="small" @change="loadGraphData">
-            <el-option v-for="loc in locationList" :key="loc" :label="loc" :value="loc" />
+          <el-select
+            v-model="graphLocation"
+            placeholder="全部地点"
+            clearable
+            size="small"
+            @change="loadGraphData"
+          >
+            <el-option
+              v-for="loc in locationList"
+              :key="loc"
+              :label="loc"
+              :value="loc"
+            />
           </el-select>
         </div>
         <TimelineGraphCanvas
@@ -77,62 +195,146 @@
           :meta="graphMeta"
           class="graph-canvas-wrapper"
         />
-        <EmptyState v-else icon="Clock" text="暂无数据，请先在列表视图中添加时间线事件" />
+        <EmptyState
+          v-else
+          icon="Clock"
+          text="暂无数据，请先在列表视图中添加时间线事件"
+        />
       </div>
     </div>
 
     <!-- 新增 / 编辑事件弹窗 -->
-    <AppModal v-model:visible="editVisible" :title="editForm.id ? '编辑事件' : '新增事件'" width="680px" height="65vh" min-height="65vh">
+    <AppModal
+      v-model:visible="editVisible"
+      :title="editForm.id ? '编辑事件' : '新增事件'"
+      width="680px"
+      height="65vh"
+      min-height="65vh"
+    >
       <div class="edit-modal-container">
         <!-- 弹窗头部装饰 -->
         <div class="edit-header-banner">
           <div class="edit-header-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            ><circle
+              cx="12"
+              cy="12"
+              r="10"
+            /><path d="M12 6v6l4 2" /></svg>
           </div>
           <div class="edit-header-text">
             <span class="edit-header-label">{{ editForm.id ? '修改事件详情' : '创建新的时间线事件' }}</span>
             <span class="edit-header-hint">填写以下信息，标记故事中的重要节点</span>
           </div>
         </div>
-        <el-form label-position="top" class="edit-form">
+        <el-form
+          label-position="top"
+          class="edit-form"
+        >
           <!-- 基本信息 -->
           <div class="form-section">
-            <div class="form-section-title"><span class="title-bar"></span>基本信息</div>
-            <el-form-item label="事件标题" required>
-              <el-input v-model="editForm.title" placeholder="例：玄武门之变、三顾茅庐" maxlength="100" />
+            <div class="form-section-title">
+              <span class="title-bar" />基本信息
+            </div>
+            <el-form-item
+              label="事件标题"
+              required
+            >
+              <el-input
+                v-model="editForm.title"
+                placeholder="例：玄武门之变、三顾茅庐"
+                maxlength="100"
+              />
             </el-form-item>
             <el-form-item label="纪元单位">
-              <el-input v-model="editForm.era_unit" placeholder="如：公元、洪武、贞观" maxlength="20" />
+              <el-input
+                v-model="editForm.era_unit"
+                placeholder="如：公元、洪武、贞观"
+                maxlength="20"
+              />
             </el-form-item>
           </div>
           <!-- 时间范围 -->
           <div class="form-section">
-            <div class="form-section-title"><span class="title-bar"></span>时间范围</div>
+            <div class="form-section-title">
+              <span class="title-bar" />时间范围
+            </div>
             <div class="time-range-card">
               <div class="time-point">
                 <span class="time-point-label">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.5"
+                  ><path d="M12 19V5M5 12l7-7 7 7" /></svg>
                   开始
                 </span>
                 <div class="time-inputs">
-                  <el-input-number v-model="editForm.start_year" :controls="false" :min="-9999" :max="9999" class="time-input" />
+                  <el-input-number
+                    v-model="editForm.start_year"
+                    :controls="false"
+                    :min="-9999"
+                    :max="9999"
+                    class="time-input"
+                  />
                   <span class="time-unit">年</span>
-                  <el-input-number v-model="editForm.start_month" :controls="false" :min="0" :max="12" class="time-input" />
+                  <el-input-number
+                    v-model="editForm.start_month"
+                    :controls="false"
+                    :min="0"
+                    :max="12"
+                    class="time-input"
+                  />
                   <span class="time-unit">月</span>
                 </div>
               </div>
               <div class="time-separator">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M13 5l7 7-7 7"/></svg>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                ><path d="M5 12h14" /><path d="M13 5l7 7-7 7" /></svg>
               </div>
               <div class="time-point">
                 <span class="time-point-label">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.5"
+                  ><path d="M12 5v14M5 12l7 7 7-7" /></svg>
                   结束
                 </span>
                 <div class="time-inputs">
-                  <el-input-number v-model="editForm.end_year" :controls="false" :min="-9999" :max="9999" class="time-input" />
+                  <el-input-number
+                    v-model="editForm.end_year"
+                    :controls="false"
+                    :min="-9999"
+                    :max="9999"
+                    class="time-input"
+                  />
                   <span class="time-unit">年</span>
-                  <el-input-number v-model="editForm.end_month" :controls="false" :min="0" :max="12" class="time-input" />
+                  <el-input-number
+                    v-model="editForm.end_month"
+                    :controls="false"
+                    :min="0"
+                    :max="12"
+                    class="time-input"
+                  />
                   <span class="time-unit">月</span>
                 </div>
               </div>
@@ -140,7 +342,9 @@
           </div>
           <!-- 事件描述 -->
           <div class="form-section">
-            <div class="form-section-title"><span class="title-bar"></span>事件描述</div>
+            <div class="form-section-title">
+              <span class="title-bar" />事件描述
+            </div>
             <el-input
               v-model="editForm.description"
               type="textarea"
@@ -156,29 +360,68 @@
       <template #footer>
         <div class="edit-footer">
           <div class="footer-left">
-            <AppButton v-if="!editForm.id" variant="ai" :loading="aiBusy" @click="aiGenerateFields">
+            <AppButton
+              v-if="!editForm.id"
+              variant="ai"
+              :loading="aiBusy"
+              @click="aiGenerateFields"
+            >
               <el-icon><MagicStick /></el-icon> AI 生成字段
             </AppButton>
             <template v-else>
-              <AppButton variant="danger" :icon="Delete" @click="confirmDeleteEvent">删除</AppButton>
-              <AppButton :icon="Connection" @click="openMergeModal">合并</AppButton>
-              <AppButton :icon="Scissor" @click="openSplitModal">拆分</AppButton>
-              <AppButton variant="ai" :loading="aiBusy" @click="aiOptimizeEvent">
+              <AppButton
+                variant="danger"
+                :icon="Delete"
+                @click="confirmDeleteEvent"
+              >
+                删除
+              </AppButton>
+              <AppButton
+                :icon="Connection"
+                @click="openMergeModal"
+              >
+                合并
+              </AppButton>
+              <AppButton
+                :icon="Scissor"
+                @click="openSplitModal"
+              >
+                拆分
+              </AppButton>
+              <AppButton
+                variant="ai"
+                :loading="aiBusy"
+                @click="aiOptimizeEvent"
+              >
                 <el-icon><MagicStick /></el-icon> AI 优化
               </AppButton>
             </template>
           </div>
           <div class="footer-right">
-            <AppButton @click="editVisible = false">取消</AppButton>
-            <AppButton variant="accent" :loading="saving" @click="saveEvent">保存事件</AppButton>
+            <AppButton @click="editVisible = false">
+              取消
+            </AppButton>
+            <AppButton
+              variant="accent"
+              :loading="saving"
+              @click="saveEvent"
+            >
+              保存事件
+            </AppButton>
           </div>
         </div>
       </template>
     </AppModal>
 
     <!-- AI 生成时间线弹窗 -->
-    <AppModal v-model:visible="genVisible" title="AI 生成时间线" width="560px">
-      <p class="modal-tip">将基于世界观设定生成完整时间线，生成结果可在预览弹窗中逐项编辑、保存。可在下方补充额外要求。</p>
+    <AppModal
+      v-model:visible="genVisible"
+      title="AI 生成时间线"
+      width="560px"
+    >
+      <p class="modal-tip">
+        将基于世界观设定生成完整时间线，生成结果可在预览弹窗中逐项编辑、保存。可在下方补充额外要求。
+      </p>
       <el-input
         v-model="genPrompt"
         type="textarea"
@@ -187,44 +430,89 @@
         placeholder="补充要求（可选），如：重点描写王朝更迭、跨度约三百年..."
       />
       <template #footer>
-        <AppButton @click="genVisible = false">取消</AppButton>
-        <AppButton variant="accent" :loading="generating" @click="runGenerate">开始生成</AppButton>
+        <AppButton @click="genVisible = false">
+          取消
+        </AppButton>
+        <AppButton
+          variant="accent"
+          :loading="generating"
+          @click="runGenerate"
+        >
+          开始生成
+        </AppButton>
       </template>
     </AppModal>
 
     <!-- 合并事件弹窗 -->
-    <AppModal v-model:visible="mergeVisible" title="合并事件" width="600px">
-      <p class="modal-tip">选择至少 2 个事件，AI 将把它们合并为一个事件。</p>
+    <AppModal
+      v-model:visible="mergeVisible"
+      title="合并事件"
+      width="600px"
+    >
+      <p class="modal-tip">
+        选择至少 2 个事件，AI 将把它们合并为一个事件。
+      </p>
       <div class="merge-list">
-        <label v-for="ev in events" :key="ev.id" class="merge-item glass-surface">
+        <label
+          v-for="ev in events"
+          :key="ev.id"
+          class="merge-item glass-surface"
+        >
           <el-checkbox v-model="mergeSelected[ev.id]" />
           <span class="merge-title text-ellipsis">{{ ev.title }}</span>
           <span class="merge-time">{{ formatTimeLabel(ev) }}</span>
         </label>
       </div>
       <template #footer>
-        <AppButton @click="mergeVisible = false">取消</AppButton>
-        <AppButton variant="accent" :loading="merging" @click="runMerge">确认合并</AppButton>
+        <AppButton @click="mergeVisible = false">
+          取消
+        </AppButton>
+        <AppButton
+          variant="accent"
+          :loading="merging"
+          @click="runMerge"
+        >
+          确认合并
+        </AppButton>
       </template>
     </AppModal>
 
     <!-- 拆分事件弹窗 -->
-    <AppModal v-model:visible="splitVisible" title="拆分事件" width="520px">
+    <AppModal
+      v-model:visible="splitVisible"
+      title="拆分事件"
+      width="520px"
+    >
       <div class="split-current">
         <strong>{{ splitForm.eventTitle }}</strong>
         <span class="merge-time">时间范围：{{ splitForm.timeLabel }}</span>
       </div>
       <el-form label-position="top">
         <el-form-item label="纪元单位">
-          <el-input v-model="splitForm.eraUnit" placeholder="如：公元、洪武" maxlength="20" />
+          <el-input
+            v-model="splitForm.eraUnit"
+            placeholder="如：公元、洪武"
+            maxlength="20"
+          />
         </el-form-item>
         <el-form-item label="拆分点（格式：年:月, 年:月）">
-          <el-input v-model="splitForm.points" placeholder="如：10:3, 15:6 或 10, 15" />
+          <el-input
+            v-model="splitForm.points"
+            placeholder="如：10:3, 15:6 或 10, 15"
+          />
         </el-form-item>
       </el-form>
       <template #footer>
-        <AppButton @click="splitVisible = false">取消</AppButton>
-        <AppButton variant="accent" :loading="splitting" @click="runSplit">确认拆分</AppButton>
+        <AppButton @click="splitVisible = false">
+          取消
+        </AppButton>
+        <AppButton
+          variant="accent"
+          :loading="splitting"
+          @click="runSplit"
+        >
+          确认拆分
+        </AppButton>
       </template>
     </AppModal>
 
@@ -236,9 +524,18 @@
       height="86vh"
       :close-on-click-modal="false"
     >
-      <div class="preview-layout" v-loading="generating" element-loading-text="AI 生成中，请稍候...">
+      <div
+        v-loading="generating"
+        class="preview-layout"
+        element-loading-text="AI 生成中，请稍候..."
+      >
         <aside class="preview-list">
-          <div v-if="previewItems.length === 0" class="preview-empty">等待生成...</div>
+          <div
+            v-if="previewItems.length === 0"
+            class="preview-empty"
+          >
+            等待生成...
+          </div>
           <div
             v-for="(item, idx) in previewItems"
             :key="idx"
@@ -246,13 +543,41 @@
             :class="{ active: idx === previewSelected, deleted: item._operation === 'delete' }"
             @click="previewSelected = idx"
           >
-            <div class="preview-item-time">{{ formatTimeLabel(item) }}</div>
-            <div class="preview-item-title text-ellipsis">{{ item.title || '未命名事件' }}</div>
+            <div class="preview-item-time">
+              {{ formatTimeLabel(item) }}
+            </div>
+            <div class="preview-item-title text-ellipsis">
+              {{ item.title || '未命名事件' }}
+            </div>
             <div class="preview-item-badges">
-              <el-tag v-if="item._operation === 'add'" size="small" type="success">新增</el-tag>
-              <el-tag v-else-if="item._operation === 'modify'" size="small" type="warning">修改</el-tag>
-              <el-tag v-else-if="item._operation === 'delete'" size="small" type="danger">删除</el-tag>
-              <el-tag v-if="savedIndexes.includes(idx)" size="small" type="info">已保存</el-tag>
+              <el-tag
+                v-if="item._operation === 'add'"
+                size="small"
+                type="success"
+              >
+                新增
+              </el-tag>
+              <el-tag
+                v-else-if="item._operation === 'modify'"
+                size="small"
+                type="warning"
+              >
+                修改
+              </el-tag>
+              <el-tag
+                v-else-if="item._operation === 'delete'"
+                size="small"
+                type="danger"
+              >
+                删除
+              </el-tag>
+              <el-tag
+                v-if="savedIndexes.includes(idx)"
+                size="small"
+                type="info"
+              >
+                已保存
+              </el-tag>
             </div>
           </div>
         </aside>
@@ -269,12 +594,22 @@
             </AppButton>
           </div>
 
-          <div v-if="currentPreview" class="preview-panels">
+          <div
+            v-if="currentPreview"
+            class="preview-panels"
+          >
             <!-- 删除操作：仅展示原文 -->
-            <div v-if="currentPreview._operation === 'delete'" class="preview-panel">
-              <div class="panel-label">原文（此事件将被删除）</div>
+            <div
+              v-if="currentPreview._operation === 'delete'"
+              class="preview-panel"
+            >
+              <div class="panel-label">
+                原文（此事件将被删除）
+              </div>
               <div class="panel-card danger">
-                <div class="panel-title">{{ originalOf(currentPreview)?.title || currentPreview.title }}</div>
+                <div class="panel-title">
+                  {{ originalOf(currentPreview)?.title || currentPreview.title }}
+                </div>
                 <div class="panel-time">
                   {{ originalOf(currentPreview) ? formatTimeLabel(originalOf(currentPreview)) : formatTimeLabel(currentPreview) }}
                 </div>
@@ -286,28 +621,90 @@
 
             <template v-else>
               <div class="preview-panel">
-                <div class="panel-label">原文</div>
-                <div v-if="originalOf(currentPreview)" class="panel-card">
-                  <div class="panel-title">{{ originalOf(currentPreview).title }}</div>
-                  <div class="panel-time">{{ formatTimeLabel(originalOf(currentPreview)) }}</div>
-                  <div class="panel-text">{{ originalOf(currentPreview).description || '---' }}</div>
+                <div class="panel-label">
+                  原文
                 </div>
-                <div v-else class="panel-card empty">
-                  <el-icon :size="28"><Plus /></el-icon>
+                <div
+                  v-if="originalOf(currentPreview)"
+                  class="panel-card"
+                >
+                  <div class="panel-title">
+                    {{ originalOf(currentPreview).title }}
+                  </div>
+                  <div class="panel-time">
+                    {{ formatTimeLabel(originalOf(currentPreview)) }}
+                  </div>
+                  <div class="panel-text">
+                    {{ originalOf(currentPreview).description || '---' }}
+                  </div>
+                </div>
+                <div
+                  v-else
+                  class="panel-card empty"
+                >
+                  <el-icon :size="28">
+                    <Plus />
+                  </el-icon>
                   <span>无原文（新增事件）</span>
                 </div>
               </div>
 
               <div class="preview-panel">
-                <div class="panel-label">修改后</div>
-                <div v-if="previewEditing" class="panel-edit">
-                  <el-input v-model="currentPreview.title" size="small" placeholder="事件标题" class="edit-title" />
+                <div class="panel-label">
+                  修改后
+                </div>
+                <div
+                  v-if="previewEditing"
+                  class="panel-edit"
+                >
+                  <el-input
+                    v-model="currentPreview.title"
+                    size="small"
+                    placeholder="事件标题"
+                    class="edit-title"
+                  />
                   <div class="edit-time-grid">
-                    <el-input v-model="currentPreview.era_unit" size="small" placeholder="纪元单位" />
-                    <el-input-number v-model="currentPreview.start_year" :controls="false" :min="-9999" :max="9999" size="small" placeholder="开始年" class="full-width" />
-                    <el-input-number v-model="currentPreview.start_month" :controls="false" :min="0" :max="12" size="small" placeholder="开始月" class="full-width" />
-                    <el-input-number v-model="currentPreview.end_year" :controls="false" :min="-9999" :max="9999" size="small" placeholder="结束年" class="full-width" />
-                    <el-input-number v-model="currentPreview.end_month" :controls="false" :min="0" :max="12" size="small" placeholder="结束月" class="full-width" />
+                    <el-input
+                      v-model="currentPreview.era_unit"
+                      size="small"
+                      placeholder="纪元单位"
+                    />
+                    <el-input-number
+                      v-model="currentPreview.start_year"
+                      :controls="false"
+                      :min="-9999"
+                      :max="9999"
+                      size="small"
+                      placeholder="开始年"
+                      class="full-width"
+                    />
+                    <el-input-number
+                      v-model="currentPreview.start_month"
+                      :controls="false"
+                      :min="0"
+                      :max="12"
+                      size="small"
+                      placeholder="开始月"
+                      class="full-width"
+                    />
+                    <el-input-number
+                      v-model="currentPreview.end_year"
+                      :controls="false"
+                      :min="-9999"
+                      :max="9999"
+                      size="small"
+                      placeholder="结束年"
+                      class="full-width"
+                    />
+                    <el-input-number
+                      v-model="currentPreview.end_month"
+                      :controls="false"
+                      :min="0"
+                      :max="12"
+                      size="small"
+                      placeholder="结束月"
+                      class="full-width"
+                    />
                   </div>
                   <el-input
                     v-model="currentPreview.completeContent"
@@ -317,57 +714,133 @@
                     placeholder="事件描述..."
                   />
                   <div class="edit-actions">
-                    <AppButton size="small" variant="ai" :icon="MagicStick" :loading="aiBusy" @click="aiOptimizePreviewItem">
+                    <AppButton
+                      size="small"
+                      variant="ai"
+                      :icon="MagicStick"
+                      :loading="aiBusy"
+                      @click="aiOptimizePreviewItem"
+                    >
                       AI 优化
                     </AppButton>
-                    <AppButton size="small" variant="success" :loading="saving" @click="savePreviewItem(previewSelected)">
+                    <AppButton
+                      size="small"
+                      variant="success"
+                      :loading="saving"
+                      @click="savePreviewItem(previewSelected)"
+                    >
                       保存此项
                     </AppButton>
                   </div>
                 </div>
-                <div v-else class="panel-card">
-                  <div class="panel-title">{{ currentPreview.title }}</div>
-                  <div class="panel-time">{{ formatTimeLabel(currentPreview) }}</div>
-                  <div class="panel-text">{{ currentPreview.completeContent || currentPreview.description || '---' }}</div>
+                <div
+                  v-else
+                  class="panel-card"
+                >
+                  <div class="panel-title">
+                    {{ currentPreview.title }}
+                  </div>
+                  <div class="panel-time">
+                    {{ formatTimeLabel(currentPreview) }}
+                  </div>
+                  <div class="panel-text">
+                    {{ currentPreview.completeContent || currentPreview.description || '---' }}
+                  </div>
                 </div>
               </div>
             </template>
           </div>
 
-          <div v-else class="preview-empty-panel">
-            <el-icon :size="32"><Clock /></el-icon>
+          <div
+            v-else
+            class="preview-empty-panel"
+          >
+            <el-icon :size="32">
+              <Clock />
+            </el-icon>
             <span>请选择左侧事件查看详情</span>
           </div>
         </section>
       </div>
       <template #footer>
-        <AppButton @click="previewVisible = false">关闭</AppButton>
-        <AppButton variant="success" :loading="savingAll" :disabled="generating || previewItems.length === 0" @click="saveAllPreview">
+        <AppButton @click="previewVisible = false">
+          关闭
+        </AppButton>
+        <AppButton
+          variant="success"
+          :loading="savingAll"
+          :disabled="generating || previewItems.length === 0"
+          @click="saveAllPreview"
+        >
           全部保存
         </AppButton>
       </template>
     </AppModal>
 
     <!-- 一致性检查结果弹窗 -->
-    <AppModal v-model:visible="checkVisible" title="时间线一致性检查" width="760px" height="80vh">
-      <div v-loading="checking" element-loading-text="AI 检查中，请稍候..." class="check-body">
-        <div v-if="!checking && issues.length === 0" class="check-pass">
-          <el-icon :size="44" color="var(--success)"><CircleCheckFilled /></el-icon>
+    <AppModal
+      v-model:visible="checkVisible"
+      title="时间线一致性检查"
+      width="760px"
+      height="80vh"
+    >
+      <div
+        v-loading="checking"
+        element-loading-text="AI 检查中，请稍候..."
+        class="check-body"
+      >
+        <div
+          v-if="!checking && issues.length === 0"
+          class="check-pass"
+        >
+          <el-icon
+            :size="44"
+            color="var(--success)"
+          >
+            <CircleCheckFilled />
+          </el-icon>
           <p>{{ passMessage || '时间线整体合理，未发现问题。' }}</p>
         </div>
-        <div v-else-if="!checking" class="issue-list">
-          <div v-for="(issue, idx) in issues" :key="idx" class="issue-card glass-surface">
+        <div
+          v-else-if="!checking"
+          class="issue-list"
+        >
+          <div
+            v-for="(issue, idx) in issues"
+            :key="idx"
+            class="issue-card glass-surface"
+          >
             <div class="issue-head">
-              <el-tag :type="issueTagType(issue.type)" effect="dark">{{ issueLabel(issue.type) }}</el-tag>
+              <el-tag
+                :type="issueTagType(issue.type)"
+                effect="dark"
+              >
+                {{ issueLabel(issue.type) }}
+              </el-tag>
             </div>
             <div class="issue-events">
-              <div v-for="(evt, ei) in issue.eventData" :key="ei" class="issue-event">
-                <div class="issue-event-title text-ellipsis">{{ evt.title }}</div>
-                <div v-if="evt.time" class="issue-event-time">{{ evt.time }}</div>
-                <div class="issue-event-desc">{{ evt.desc || '---' }}</div>
+              <div
+                v-for="(evt, ei) in issue.eventData"
+                :key="ei"
+                class="issue-event"
+              >
+                <div class="issue-event-title text-ellipsis">
+                  {{ evt.title }}
+                </div>
+                <div
+                  v-if="evt.time"
+                  class="issue-event-time"
+                >
+                  {{ evt.time }}
+                </div>
+                <div class="issue-event-desc">
+                  {{ evt.desc || '---' }}
+                </div>
               </div>
             </div>
-            <div class="issue-reason">原因：{{ issue.description }}</div>
+            <div class="issue-reason">
+              原因：{{ issue.description }}
+            </div>
             <el-input
               v-model="issue.solution"
               type="textarea"
@@ -379,7 +852,9 @@
         </div>
       </div>
       <template #footer>
-        <AppButton @click="checkVisible = false">关闭</AppButton>
+        <AppButton @click="checkVisible = false">
+          关闭
+        </AppButton>
         <AppButton
           v-if="issues.length > 0"
           variant="ai"
@@ -395,7 +870,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, inject, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, inject, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   /* Search, */ Plus, Edit, View, Delete, MagicStick, Connection, Scissor,
@@ -405,72 +880,33 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import AppModal from '@/components/common/AppModal.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import { timelineApi, timelineUrls } from '@/api/timeline'
-import { createSseController, streamRequest } from '@/api/sse'
+import { createSseController } from '@/api/sse'
 import TimelineGraphCanvas from './components/TimelineGraphCanvas.vue'
 import { characterApi } from '@/api/character'
+import { volumeApi } from '@/api/volume'
+import { useProjectStore } from '@/stores/project'
 
 const sseController = createSseController()
 const route = useRoute()
 import { useProjectId } from '@/composables/useProjectId'
+import { useVolumeVersions } from '@/composables/useVolumeVersions'
 import { showSuccess, showError, showWarning } from '@/utils/notify'
 import { showConfirmModal } from '@/utils/modal'
-import { extractJsonFromString } from '@/utils/json'
 import { escapeHtml } from '@/utils/format'
 
 const { projectId } = useProjectId()
+const projectStore = useProjectStore()
+// 卷版本上下文（全局，顶栏选择器为唯一入口）：下游时间线按卷版本隔离
+const {
+  versions: volumeVersions,
+  currentId: volumeVersionId,
+  unboundOnly,
+  otherVersions,
+  load: loadVolumeVersionList,
+} = useVolumeVersions(projectId)
 const setPageHeader = inject('setPageHeader')
 const pageHeaderRightRef = inject('pageHeaderRightRef')
 const pageHeaderCenterRef = inject('pageHeaderCenterRef')
-
-// ===== 流式 ITEM 标记解析（════ITEM_START/END════ 包裹 JSON） =====
-const ITEM_START = '════ITEM_START════'
-const ITEM_END = '════ITEM_END════'
-
-function createItemParser(onItem) {
-  let buffer = ''
-  let inItem = false
-  let itemBuffer = ''
-
-  function feed(chunk) {
-    buffer += chunk
-    for (;;) {
-      if (!inItem) {
-        const startIdx = buffer.indexOf(ITEM_START)
-        if (startIdx === -1) {
-          // 保留尾部，防止标记跨 chunk 截断
-          if (buffer.length > ITEM_START.length + 10) {
-            buffer = buffer.slice(-(ITEM_START.length + 10))
-          }
-          break
-        }
-        inItem = true
-        buffer = buffer.slice(startIdx + ITEM_START.length)
-      } else {
-        const endIdx = buffer.indexOf(ITEM_END)
-        if (endIdx === -1) {
-          itemBuffer += buffer
-          buffer = ''
-          break
-        }
-        itemBuffer += buffer.slice(0, endIdx)
-        buffer = buffer.slice(endIdx + ITEM_END.length)
-        inItem = false
-        const jsonStr = itemBuffer
-        itemBuffer = ''
-        const parsed = extractJsonFromString(jsonStr.trim())
-        if (parsed) onItem(parsed)
-      }
-    }
-  }
-
-  return { feed }
-}
-
-function extractItems(text) {
-  const items = []
-  createItemParser((p) => items.push(p)).feed(text || '')
-  return items
-}
 
 // ===== 基础状态 =====
 const loading = ref(false)
@@ -494,7 +930,9 @@ const graphLoading = ref(false)
 async function loadEvents() {
   loading.value = true
   try {
-    const data = await timelineApi.getEvents(projectId.value)
+    const data = await timelineApi.getEvents(projectId.value, {
+      volume_version_id: volumeVersionId.value || null,
+    })
     const list = data.events || data || []
     events.value = [...list].sort(
       (a, b) =>
@@ -512,11 +950,39 @@ async function loadEvents() {
   }
 }
 
+const emptyText = computed(() => {
+  if (unboundOnly.value) return '项目尚无卷版本，当前展示「未绑定（历史）」存量事件；点击右上角「新增事件」或「AI 生成时间线」'
+  return '当前卷版本暂无时间线事件，点击右上角「新增事件」或「AI 生成时间线」'
+})
+
+// ===== 卷版本继承（空状态懒复制，D5）=====
+const inheritSourceId = ref(null)
+const inheriting = ref(false)
+
+async function inheritFromVersion() {
+  const target = volumeVersions.value.find((v) => Number(v.id) === Number(volumeVersionId.value))
+  const source = otherVersions.value.find((v) => Number(v.id) === Number(inheritSourceId.value))
+  if (!target || !source) return
+  inheriting.value = true
+  try {
+    const data = await volumeApi.inheritVersion(projectId.value, target.version, source.version)
+    showSuccess(`已从「卷 v${source.version}」继承 ${data.characters || 0} 个角色、${data.timeline_events || 0} 个事件`)
+    await loadEvents()
+  } catch {
+    // request.js 已统一提示
+  } finally {
+    inheriting.value = false
+  }
+}
+
 // ===== 图谱视图 =====
 async function loadGraphData() {
   graphLoading.value = true
   try {
     const params = { view: graphView.value }
+    // 归属卷版本：不带则后端按全项目聚合，图谱会出现「列表 1 条、图谱 15 条」
+    // 的口径不一致（混入其它版本与历史存量事件）
+    if (volumeVersionId.value) params.volume_version_id = volumeVersionId.value
     if (graphView.value === 'character' && graphCharacterId.value) {
       params.character_id = graphCharacterId.value
     } else if (graphView.value === 'location' && graphLocation.value) {
@@ -699,6 +1165,8 @@ function buildEventPayload() {
     end_month: Number(editForm.end_month) || 0,
     description: editForm.description.trim(),
     is_active: true,
+    // 归属卷版本：不带则后端回退「最新卷版本」，会把事件写到非当前版本（保存后列表仍为空）
+    volume_version_id: volumeVersionId.value || null,
   }
 }
 
@@ -796,10 +1264,21 @@ async function aiGenerateFields() {
   aiBusy.value = true
   const { prevItem, nextItem } = buildAdjacentContext(-1)
   try {
-    const raw = await sseController.stream(timelineUrls.generateFields(projectId.value), {
-      body: { description, prev_item: prevItem, next_item: nextItem },
-    })
-    const parsed = extractJsonFromString(raw.trim())
+    let parsed = null
+    await sseController.stream(
+      timelineUrls.generateFields(projectId.value),
+      {
+        body: {
+          description,
+          prev_item: prevItem,
+          next_item: nextItem,
+          volume_version_id: volumeVersionId.value || null,
+        },
+        onComplete: (evt) => {
+          parsed = evt
+        },
+      },
+    )
     if (parsed) {
       applyAiFields(parsed)
       showSuccess('AI 生成完成')
@@ -823,20 +1302,27 @@ async function aiOptimizeEvent() {
   const idx = events.value.findIndex((e) => e.id === editForm.id)
   const { prevItem, nextItem } = buildAdjacentContext(idx)
   try {
-    const raw = await sseController.stream(timelineUrls.optimizeSingle(projectId.value), {
-      body: {
-        title: editForm.title.trim(),
-        era_unit: editForm.era_unit.trim(),
-        start_year: Number(editForm.start_year) || 0,
-        start_month: Number(editForm.start_month) || 0,
-        end_year: Number(editForm.end_year) || 0,
-        end_month: Number(editForm.end_month) || 0,
-        content: editForm.description.trim(),
-        prev_item: prevItem,
-        next_item: nextItem,
+    let parsed = null
+    await sseController.stream(
+      timelineUrls.optimizeSingle(projectId.value),
+      {
+        body: {
+          title: editForm.title.trim(),
+          era_unit: editForm.era_unit.trim(),
+          start_year: Number(editForm.start_year) || 0,
+          start_month: Number(editForm.start_month) || 0,
+          end_year: Number(editForm.end_year) || 0,
+          end_month: Number(editForm.end_month) || 0,
+          content: editForm.description.trim(),
+          prev_item: prevItem,
+          next_item: nextItem,
+          volume_version_id: volumeVersionId.value || null,
+        },
+        onComplete: (evt) => {
+          parsed = evt
+        },
       },
-    })
-    const parsed = extractJsonFromString(raw.trim())
+    )
     if (parsed) {
       applyAiFields(parsed)
       showSuccess('AI 优化完成')
@@ -871,7 +1357,12 @@ async function runMerge() {
   }
   merging.value = true
   try {
-    const res = await timelineApi.merge(projectId.value, { event_ids: ids })
+    // 归属卷版本：不带则后端按「最新卷版本」取世界观上下文，合并提示词会用到
+    // 别的版本的设定（与新增事件同类问题）
+    const res = await timelineApi.merge(projectId.value, {
+      event_ids: ids,
+      volume_version_id: volumeVersionId.value || null,
+    })
     if (res.success) {
       showSuccess('合并成功')
       mergeVisible.value = false
@@ -974,31 +1465,37 @@ async function runGenerate() {
   previewVisible.value = true
 
   const existing = events.value
-  const parser = createItemParser((parsed) => {
-    const matched = existing.find(
-      (item) =>
-        (item.title && parsed.title && item.title === parsed.title) ||
-        (item.era_unit === parsed.era_unit &&
-          item.start_year === parsed.start_year &&
-          item.start_month === parsed.start_month &&
-          item.end_year === parsed.end_year &&
-          item.end_month === parsed.end_month),
-    )
-    previewItems.value.push({
-      ...parsed,
-      id: matched ? matched.id : null,
-      completeContent: parsed.content || '',
-      description: parsed.content || '',
+  const buildPreviewItems = (list) => {
+    return (Array.isArray(list) ? list : []).map((parsed) => {
+      const matched = existing.find(
+        (item) =>
+          (item.title && parsed.title && item.title === parsed.title) ||
+          (item.era_unit === parsed.era_unit &&
+            item.start_year === parsed.start_year &&
+            item.start_month === parsed.start_month &&
+            item.end_year === parsed.end_year &&
+            item.end_month === parsed.end_month),
+      )
+      return {
+        ...parsed,
+        id: matched ? matched.id : null,
+        completeContent: parsed.content || '',
+        description: parsed.content || '',
+      }
     })
-  })
+  }
 
   try {
     await sseController.stream(timelineUrls.generate(projectId.value), {
       body: {
         messages: [{ role: 'user', content: `根据世界观生成完整时间线。${extra}` }],
         extra_prompt: extra,
+        volume_version_id: volumeVersionId.value || null,
       },
-    }, (chunk) => parser.feed(chunk))
+      onComplete: (evt) => {
+        previewItems.value = buildPreviewItems(evt.events)
+      },
+    })
 
     if (previewItems.value.length === 0) {
       showError('未生成任何时间线事件')
@@ -1048,6 +1545,8 @@ function previewItemPayload(item) {
     end_month: Number(item.end_month) || 0,
     description: item.completeContent || item.description || '',
     is_active: item.is_active !== false,
+    // 归属卷版本：不带则后端回退「最新卷版本」，AI 生成批量落库会写错版本
+    volume_version_id: volumeVersionId.value || null,
   }
 }
 
@@ -1108,6 +1607,8 @@ async function saveAllPreview() {
     // 并发删除标记为 delete 的事件
     await Promise.allSettled(
       previewDeletedIds.value.map((id) =>
+        // 删除失败日志保留（便于排查），仅为此行放行 no-console
+        // eslint-disable-next-line no-console
         timelineApi.deleteEvent(projectId.value, id).catch((e) => console.error('删除事件失败:', id, e)),
       ),
     )
@@ -1150,7 +1651,8 @@ async function aiOptimizePreviewItem() {
   const prevItem = idx > 0 ? previewCtx(previewItems.value[idx - 1]) : null
   const nextItem = idx < previewItems.value.length - 1 ? previewCtx(previewItems.value[idx + 1]) : null
   try {
-    const raw = await sseController.stream(timelineUrls.optimizeSingle(projectId.value), {
+    let parsed = null
+    await sseController.stream(timelineUrls.optimizeSingle(projectId.value), {
       body: {
         title: item.title || '',
         era_unit: item.era_unit || '',
@@ -1161,9 +1663,12 @@ async function aiOptimizePreviewItem() {
         content: item.completeContent || '',
         prev_item: prevItem,
         next_item: nextItem,
+        volume_version_id: volumeVersionId.value || null,
+      },
+      onComplete: (evt) => {
+        parsed = evt
       },
     })
-    const parsed = extractJsonFromString(raw.trim())
     if (parsed) {
       if (parsed.title) item.title = parsed.title
       if (parsed.era_unit !== undefined) item.era_unit = parsed.era_unit || ''
@@ -1220,8 +1725,13 @@ async function runCheck() {
   issues.value = []
   passMessage.value = ''
   try {
-    const raw = await sseController.stream(timelineUrls.check(projectId.value), { body: {} })
-    const parsedItems = extractItems(raw)
+    let parsedItems = []
+    await sseController.stream(timelineUrls.check(projectId.value), {
+      body: { volume_version_id: volumeVersionId.value || null },
+      onComplete: (evt) => {
+        parsedItems = Array.isArray(evt.issues) ? evt.issues : []
+      },
+    })
 
     const passItem = parsedItems.find((i) => i.type === 'pass')
     if (passItem) {
@@ -1387,15 +1897,20 @@ async function runCheckOptimize() {
       .filter((s) => s && s.trim())
       .join('\n')
 
-    const raw = await streamRequest(timelineUrls.checkOptimize(projectId.value), {
+    let parsedItems = []
+    await sseController.stream(timelineUrls.checkOptimize(projectId.value), {
       body: {
         events: eventList.map((e) => ({ id: e.id || '', title: e.title, reasons: e.reasons })),
         user_solution: userSolution,
+        volume_version_id: volumeVersionId.value || null,
+      },
+      onComplete: (evt) => {
+        parsedItems = Array.isArray(evt.items) ? evt.items : []
       },
     })
 
     const allChanges = []
-    extractItems(raw).forEach((parsed) => {
+    parsedItems.forEach((parsed) => {
       const numOrUndef = (v) => (v !== undefined && v !== null ? Number(v) || 0 : undefined)
       const baseChange = {
         match_title: parsed.match_title,
@@ -1450,7 +1965,6 @@ function refreshHeader() {
   const buildFilterBar = (years) => {
     const yearOpts = (years || []).map(y => `<option value="${escapeHtmlAttr(y)}">${escapeHtml(y)}</option>`).join('')
     const searchVal = searchQuery.value ? `value="${escapeHtmlAttr(searchQuery.value)}"` : ''
-    const timeVal = timeFilter.value
     return `
       <div class="tl-filter-bar">
         <div class="tl-search-box">
@@ -1481,9 +1995,18 @@ function escapeHtmlAttr(s) { return String(s).replace(/"/g, '&quot;').replace(/<
 window.__tlFilterSearch = (e) => { searchQuery.value = e.target.value }
 window.__tlFilterTime = (e) => { timeFilter.value = e.target.value }
 
-onMounted(() => {
+// 顶栏切换卷版本（全局上下文）→ 重新拉取该版本的时间线事件
+// 图谱模式同样按卷版本聚合，需一并重载，否则会残留上一版本的事件
+watch(volumeVersionId, () => {
+  loadEvents()
+  if (viewMode.value === 'graph') loadGraphData()
+})
+
+onMounted(async () => {
   setPageHeader('时间线', '故事时间线管理与 AI 一致性审查')
   refreshHeader()
+  // 先取卷版本列表（校正全局选中值），再按版本拉事件
+  await loadVolumeVersionList()
   // 从 URL query 参数恢复视图状态（支持从角色轨迹跳转）
   if (route.query.view === 'graph') {
     viewMode.value = 'graph'
@@ -1520,12 +2043,10 @@ onBeforeUnmount(() => {
   position: relative;
   flex-shrink: 0;
 }
-.project-layout:has(.timeline-view) .project-content {
+.project-layout:has(.timeline-view) .page-body {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  max-width: none;
-  padding: 0;
 }
 
 // ===== Header 筛选栏（注入到 project-topbar，需 unscoped） =====
@@ -1555,10 +2076,10 @@ onBeforeUnmount(() => {
     width: 100%;
     height: 32px;
     padding: 0 10px 0 28px;
-    border: 1px solid rgba(91, 106, 122, 0.4);
+    border: 1px solid var(--tl-field-border);
     border-radius: 8px;
     font-size: 12px;
-    background: rgba(30, 41, 59, 0.5);
+    background: var(--tl-field-bg);
     color: var(--text-primary);
     outline: none;
     transition: border-color 0.2s, box-shadow 0.2s;
@@ -1577,19 +2098,19 @@ onBeforeUnmount(() => {
 .tl-filter-bar select {
   height: 32px;
   padding: 0 26px 0 10px;
-  border: 1px solid rgba(91, 106, 122, 0.4);
+  border: 1px solid var(--tl-field-border);
   border-radius: 8px;
   font-size: 12px;
-  background: rgba(30, 41, 59, 0.5);
+  background-color: var(--tl-field-bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath fill='%239ca3af' d='M1.5 3.5l3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
   color: var(--text-secondary);
   cursor: pointer;
   outline: none;
   flex-shrink: 0;
   appearance: none;
   -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath fill='%239ca3af' d='M1.5 3.5l3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 8px center;
   transition: border-color 0.2s, box-shadow 0.2s;
 
   &:focus {
@@ -1598,9 +2119,14 @@ onBeforeUnmount(() => {
   }
 
   option {
-    background: var(--surface, #1f2937);
-    color: var(--text-primary, #f9fafb);
+    background: var(--tl-option-bg);
+    color: var(--tl-option-text);
   }
+}
+
+// 亮色模式：下拉箭头改用更深的灰，避免白底上看不清
+html:not(.dark) .tl-filter-bar select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath fill='%2364748b' d='M1.5 3.5l3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
 }
 </style>
 
@@ -1609,8 +2135,15 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 12px;
   height: 100%;
+}
+
+// 空状态：从其它卷版本继承时间线
+.inherit-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }
 
 // 主面板
@@ -1620,6 +2153,53 @@ onBeforeUnmount(() => {
   flex-direction: column;
   overflow: hidden;
   min-height: 0;
+}
+
+// 视图切换工具条（列表 / 图谱）
+.timeline-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 12px 16px 0;
+  flex-shrink: 0;
+}
+
+.view-mode-toggle {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--tl-toggle-bg);
+  border: 1px solid var(--tl-toggle-border);
+}
+
+.mode-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+
+  &:hover {
+    color: var(--text-secondary);
+    background: var(--tl-toggle-hover-bg);
+  }
+
+  &.active {
+    color: var(--primary);
+    background: rgba(99, 102, 241, 0.15);
+  }
+
+  svg {
+    flex-shrink: 0;
+  }
 }
 
 .timeline-scroll {
@@ -1664,7 +2244,7 @@ onBeforeUnmount(() => {
   margin-bottom: 12px;
   margin-left: -26px;
   padding: 6px 0 6px 3px;
-  background: linear-gradient(180deg, rgba(15, 23, 42, 0.98) 60%, rgba(15, 23, 42, 0));
+  background: linear-gradient(180deg, var(--tl-marker-bg) 60%, transparent);
 
   .year-dot {
     width: 12px;
@@ -1736,6 +2316,7 @@ onBeforeUnmount(() => {
   color: var(--text-secondary);
   line-height: 1.7;
   display: -webkit-box;
+  line-clamp: 2;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
@@ -1767,15 +2348,8 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 
-  &::-webkit-scrollbar { width: 6px; }
-  &::-webkit-scrollbar-track { background: transparent; margin: 4px 0; }
-  &::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.2);
-    border-radius: 3px;
-    &:hover { background: rgba(255, 255, 255, 0.35); }
-  }
 }
 
 // 弹窗头部装饰
@@ -1829,7 +2403,7 @@ onBeforeUnmount(() => {
 .form-section {
   padding: 18px 0;
   & + .form-section {
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    border-top: 1px solid var(--line-faint);
   }
 }
 
@@ -1859,8 +2433,8 @@ onBeforeUnmount(() => {
   gap: 16px;
   padding: 16px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--overlay-faint);
+  border: 1px solid var(--line-faint);
 }
 
 .time-point {
@@ -1994,7 +2568,7 @@ onBeforeUnmount(() => {
   transition: background var(--transition-fast);
 
   &:hover {
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--overlay-soft);
   }
 
   .merge-title {
@@ -2069,7 +2643,7 @@ onBeforeUnmount(() => {
   transition: all var(--transition-fast);
 
   &:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: var(--overlay-weak);
   }
 
   &.active {
@@ -2138,7 +2712,7 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   padding: 16px;
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--overlay-subtle);
   border: 1px solid var(--glass-border);
 
   &.danger {
@@ -2209,15 +2783,8 @@ onBeforeUnmount(() => {
   flex-direction: column;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 
-  &::-webkit-scrollbar { width: 6px; }
-  &::-webkit-scrollbar-track { background: transparent; margin: 4px 0; }
-  &::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.2);
-    border-radius: 3px;
-    &:hover { background: rgba(255, 255, 255, 0.35); }
-  }
 }
 
 .check-pass {
@@ -2264,7 +2831,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--overlay-subtle);
   border: 1px solid var(--glass-border);
 }
 
@@ -2286,6 +2853,7 @@ onBeforeUnmount(() => {
   color: var(--text-secondary);
   line-height: 1.6;
   display: -webkit-box;
+  line-clamp: 3;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
@@ -2377,47 +2945,5 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 400px;
   padding: 8px;
-}
-</style>
-
-<style lang="scss">
-// ===== 视图切换按钮（注入到 header，需 unscoped） =====
-.view-mode-toggle {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 8px;
-  background: rgba(30, 41, 59, 0.6);
-  border: 1px solid rgba(75, 85, 99, 0.4);
-  margin-right: 8px;
-}
-
-.mode-btn {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  font-size: 12px;
-  color: var(--text-muted);
-  background: transparent;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s;
-  white-space: nowrap;
-
-  &:hover {
-    color: var(--text-secondary);
-    background: rgba(75, 85, 99, 0.3);
-  }
-
-  &.active {
-    color: var(--primary);
-    background: rgba(99, 102, 241, 0.15);
-  }
-
-  svg {
-    flex-shrink: 0;
-  }
 }
 </style>

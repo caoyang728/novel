@@ -1,10 +1,19 @@
 <template>
   <div class="character-view">
-    <Teleport defer to="#header-right-teleport">
-      <AppButton variant="ai" @click="checkVisible = true">
+    <Teleport
+      defer
+      to="#header-right-teleport"
+    >
+      <AppButton
+        variant="ai"
+        @click="checkVisible = true"
+      >
         AI 校验
       </AppButton>
-      <AppButton variant="accent" @click="openCreate">
+      <AppButton
+        variant="accent"
+        @click="openCreate"
+      >
         创建角色
       </AppButton>
     </Teleport>
@@ -17,8 +26,16 @@
         clearable
         :prefix-icon="Search"
       />
-      <el-select v-model="roleFilter" class="filter-select" placeholder="角色定位">
-        <el-option label="全部定位" value="" />
+      <el-select
+        v-model="roleFilter"
+        class="filter-select"
+        placeholder="角色定位"
+        :empty-values="[null, undefined]"
+      >
+        <el-option
+          label="全部定位"
+          value=""
+        />
         <el-option
           v-for="r in ROLE_FILTERS"
           :key="r"
@@ -26,14 +43,31 @@
           :value="r"
         />
       </el-select>
-      <el-select v-model="factionFilter" class="filter-select" placeholder="势力/阵营">
-        <el-option label="全部势力" value="" />
-        <el-option v-for="f in factionOptions" :key="f" :label="f" :value="f" />
+      <el-select
+        v-model="factionFilter"
+        class="filter-select"
+        placeholder="势力/阵营"
+        :empty-values="[null, undefined]"
+      >
+        <el-option
+          label="全部势力"
+          value=""
+        />
+        <el-option
+          v-for="f in factionOptions"
+          :key="f"
+          :label="f"
+          :value="f"
+        />
       </el-select>
     </div>
 
     <!-- 角色网格 -->
-    <div class="char-grid" v-loading="loading" element-loading-text="加载角色列表...">
+    <div
+      v-loading="loading"
+      class="char-grid"
+      element-loading-text="加载角色列表..."
+    >
       <div
         v-for="c in activeFiltered"
         :key="c.id"
@@ -41,11 +75,22 @@
         @click="openEdit(c.id)"
       >
         <div class="char-card-top">
-          <div class="char-avatar">{{ (c.name || '?').charAt(0) }}</div>
+          <div class="char-avatar">
+            {{ (c.name || '?').charAt(0) }}
+          </div>
           <div class="char-info">
-            <h4 class="char-name">{{ c.name }}</h4>
+            <h4 class="char-name">
+              {{ c.name }}
+            </h4>
             <div class="char-tags">
-              <el-tag size="small" type="primary" effect="dark" round>{{ c.role_type || '配角' }}</el-tag>
+              <el-tag
+                size="small"
+                type="primary"
+                effect="dark"
+                round
+              >
+                {{ c.role_type || '配角' }}
+              </el-tag>
               <el-tag
                 v-for="f in factionsOf(c)"
                 :key="f"
@@ -75,8 +120,37 @@
     <EmptyState
       v-if="!loading && !characters.length"
       icon="Avatar"
-      text="暂无角色，点击右上角「创建角色」按钮开始添加"
-    />
+      :text="emptyText"
+    >
+      <!-- 卷版本空状态：从其它卷版本继承角色（懒复制，D5） -->
+      <div
+        v-if="otherVersions.length"
+        class="inherit-hint"
+      >
+        <el-select
+          v-model="inheritSourceId"
+          size="small"
+          style="width: 150px"
+          placeholder="选择源卷版本"
+        >
+          <el-option
+            v-for="v in otherVersions"
+            :key="v.id"
+            :label="`卷 v${v.version}`"
+            :value="v.id"
+          />
+        </el-select>
+        <AppButton
+          size="small"
+          variant="ai"
+          :loading="inheriting"
+          :disabled="!inheritSourceId"
+          @click="inheritFromVersion"
+        >
+          继承角色
+        </AppButton>
+      </div>
+    </EmptyState>
     <EmptyState
       v-else-if="!loading && !filteredCharacters.length"
       icon="Search"
@@ -84,24 +158,48 @@
     />
 
     <!-- 已删除角色 -->
-    <div v-if="deletedFiltered.length" class="deleted-section">
+    <div
+      v-if="deletedFiltered.length"
+      class="deleted-section"
+    >
       <div class="deleted-header">
         <el-icon><Delete /></el-icon>
         <span>已删除角色</span>
         <span class="deleted-count">{{ deletedFiltered.length }}</span>
       </div>
       <div class="char-grid">
-        <div v-for="c in deletedFiltered" :key="c.id" class="char-card char-card-deleted glass-surface">
+        <div
+          v-for="c in deletedFiltered"
+          :key="c.id"
+          class="char-card char-card-deleted glass-surface"
+        >
           <div class="char-card-top">
-            <div class="char-avatar">{{ (c.name || '?').charAt(0) }}</div>
+            <div class="char-avatar">
+              {{ (c.name || '?').charAt(0) }}
+            </div>
             <div class="char-info">
-              <h4 class="char-name">{{ c.name }}</h4>
+              <h4 class="char-name">
+                {{ c.name }}
+              </h4>
               <div class="char-tags">
-                <el-tag size="small" type="info" effect="plain" round>已删除</el-tag>
+                <el-tag
+                  size="small"
+                  type="info"
+                  effect="plain"
+                  round
+                >
+                  已删除
+                </el-tag>
               </div>
             </div>
           </div>
-          <AppButton variant="default" size="small" plain class="restore-btn" @click="restoreCharacter(c)">
+          <AppButton
+            variant="default"
+            size="small"
+            plain
+            class="restore-btn"
+            @click="restoreCharacter(c)"
+          >
             <el-icon><RefreshLeft /></el-icon>
             恢复
           </AppButton>
@@ -110,22 +208,48 @@
     </div>
 
     <!-- 创建角色弹窗 -->
-    <AppModal v-model:visible="createVisible" title="创建角色" width="800px" height="70vh">
+    <AppModal
+      v-model:visible="createVisible"
+      title="创建角色"
+      width="800px"
+      height="70vh"
+    >
       <div class="edit-modal-container">
         <!-- Tab 栏固定在顶部 -->
-        <el-tabs v-model="createTab" class="char-tabs-fixed">
-          <el-tab-pane label="手动创建" name="manual" />
-          <el-tab-pane label="AI 生成" name="ai" />
-          <el-tab-pane label="批量生成" name="batch" />
+        <el-tabs
+          v-model="createTab"
+          class="char-tabs-fixed"
+        >
+          <el-tab-pane
+            label="手动创建"
+            name="manual"
+          />
+          <el-tab-pane
+            label="AI 生成"
+            name="ai"
+          />
+          <el-tab-pane
+            label="批量生成"
+            name="batch"
+          />
         </el-tabs>
         
         <!-- 内容区可滚动 -->
         <div class="tab-content-scroll">
           <!-- 手动创建 -->
-          <div v-if="createTab === 'manual'" class="tab-pane-content">
-            <CharacterFormFields :form="manualForm" tab="all" :genre="projectGenre" />
+          <div
+            v-if="createTab === 'manual'"
+            class="tab-pane-content"
+          >
+            <CharacterFormFields
+              :form="manualForm"
+              tab="all"
+              :genre="projectGenre"
+            />
             <div class="editor-section">
-              <div class="editor-section-title"><span class="title-bar"></span>人际关系</div>
+              <div class="editor-section-title">
+                <span class="title-bar" />人际关系
+              </div>
               <RelationshipEditor
                 v-model="manualRels"
                 :characters="createRelCharacters"
@@ -135,9 +259,17 @@
           </div>
 
           <!-- AI 生成 -->
-          <div v-else-if="createTab === 'ai'" class="tab-pane-content">
-            <div v-if="!aiGenerated" class="ai-desc-block">
-              <p class="ai-desc-hint">描述你想要的角色：题材、身份、性格、与其他角色的关系等，AI 将生成完整设定</p>
+          <div
+            v-else-if="createTab === 'ai'"
+            class="tab-pane-content"
+          >
+            <div
+              v-if="!aiGenerated"
+              class="ai-desc-block"
+            >
+              <p class="ai-desc-hint">
+                描述你想要的角色：题材、身份、性格、与其他角色的关系等，AI 将生成完整设定
+              </p>
               <el-input
                 v-model="aiRequirement"
                 type="textarea"
@@ -148,9 +280,15 @@
               />
             </div>
             <template v-else>
-              <CharacterFormFields :form="aiForm" tab="all" :genre="projectGenre" />
+              <CharacterFormFields
+                :form="aiForm"
+                tab="all"
+                :genre="projectGenre"
+              />
               <div class="editor-section">
-                <div class="editor-section-title"><span class="title-bar"></span>人际关系</div>
+                <div class="editor-section-title">
+                  <span class="title-bar" />人际关系
+                </div>
                 <RelationshipEditor
                   v-model="aiRels"
                   :characters="createRelCharacters"
@@ -161,9 +299,17 @@
           </div>
 
           <!-- 批量生成 -->
-          <div v-else-if="createTab === 'batch'" class="tab-pane-content">
-            <div v-if="!batchList.length" class="ai-desc-block">
-              <p class="ai-desc-hint">描述一组角色的需求，AI 将批量生成多个互相关联的角色</p>
+          <div
+            v-else-if="createTab === 'batch'"
+            class="tab-pane-content"
+          >
+            <div
+              v-if="!batchList.length"
+              class="ai-desc-block"
+            >
+              <p class="ai-desc-hint">
+                描述一组角色的需求，AI 将批量生成多个互相关联的角色
+              </p>
               <el-input
                 v-model="batchRequirement"
                 type="textarea"
@@ -173,18 +319,48 @@
                 placeholder="例如：生成一个修真宗门的核心人物群像，包括掌门、几位长老、核心弟子，彼此间有师承、竞争与隐秘矛盾..."
               />
             </div>
-            <div v-else class="batch-list">
-              <div v-for="(char, idx) in batchList" :key="idx" class="batch-card" :class="{ 'is-unchecked': !char.selected }">
-                <el-checkbox v-model="char.selected" class="batch-checkbox" />
+            <div
+              v-else
+              class="batch-list"
+            >
+              <div
+                v-for="(char, idx) in batchList"
+                :key="idx"
+                class="batch-card"
+                :class="{ 'is-unchecked': !char.selected }"
+              >
+                <el-checkbox
+                  v-model="char.selected"
+                  class="batch-checkbox"
+                />
                 <div class="batch-content">
                   <div class="batch-header">
                     <span class="batch-name">{{ char.name || '未命名' }}</span>
-                    <el-tag size="small" type="primary" effect="dark" round>{{ normalizeRoleType(char.role_type) }}</el-tag>
-                    <span v-if="char.age !== null && char.age !== '' && char.age !== undefined" class="batch-meta">年龄：{{ char.age }}</span>
-                    <span v-if="char.identity" class="batch-meta">身份：{{ char.identity }}</span>
-                    <span v-if="char.faction" class="batch-meta">势力：{{ char.faction }}</span>
+                    <el-tag
+                      size="small"
+                      type="primary"
+                      effect="dark"
+                      round
+                    >
+                      {{ normalizeRoleType(char.role_type) }}
+                    </el-tag>
+                    <span
+                      v-if="char.age !== null && char.age !== '' && char.age !== undefined"
+                      class="batch-meta"
+                    >年龄：{{ char.age }}</span>
+                    <span
+                      v-if="char.identity"
+                      class="batch-meta"
+                    >身份：{{ char.identity }}</span>
+                    <span
+                      v-if="char.faction"
+                      class="batch-meta"
+                    >势力：{{ char.faction }}</span>
                   </div>
-                  <div v-if="char.content" class="batch-desc">
+                  <div
+                    v-if="char.content"
+                    class="batch-desc"
+                  >
                     <strong>内容</strong>{{ truncate(char.content, 150) }}
                   </div>
                 </div>
@@ -197,12 +373,29 @@
       <template #footer>
         <div class="modal-footer-content create-footer">
           <div class="footer-right">
-            <AppButton @click="createVisible = false" class="footer-btn">取消</AppButton>
+            <AppButton
+              class="footer-btn"
+              @click="createVisible = false"
+            >
+              取消
+            </AppButton>
             <template v-if="createTab === 'manual'">
-              <AppButton variant="ai" :loading="polishing" :disabled="!manualForm.name.trim()" @click="polishManual" class="footer-btn">
+              <AppButton
+                variant="ai"
+                :loading="polishing"
+                :disabled="!manualForm.name.trim()"
+                class="footer-btn"
+                @click="polishManual"
+              >
                 <el-icon><MagicStick /></el-icon> AI 润色
               </AppButton>
-              <AppButton variant="accent" :loading="saving" :disabled="!manualForm.name.trim()" @click="saveManual" class="footer-btn">
+              <AppButton
+                variant="accent"
+                :loading="saving"
+                :disabled="!manualForm.name.trim()"
+                class="footer-btn"
+                @click="saveManual"
+              >
                 保存角色
               </AppButton>
             </template>
@@ -210,8 +403,8 @@
               <AppButton
                 v-if="aiGenerated"
                 :loading="generating"
-                @click="generateSingle"
                 class="footer-btn"
+                @click="generateSingle"
               >
                 <el-icon><RefreshLeft /></el-icon> 重新生成
               </AppButton>
@@ -220,12 +413,18 @@
                 variant="accent"
                 :loading="generating"
                 :disabled="!aiRequirement.trim()"
-                @click="generateSingle"
                 class="footer-btn"
+                @click="generateSingle"
               >
                 <el-icon><MagicStick /></el-icon> AI 生成
               </AppButton>
-              <AppButton v-if="aiGenerated" variant="accent" :loading="saving" @click="saveAi" class="footer-btn">
+              <AppButton
+                v-if="aiGenerated"
+                variant="accent"
+                :loading="saving"
+                class="footer-btn"
+                @click="saveAi"
+              >
                 保存角色
               </AppButton>
             </template>
@@ -233,8 +432,8 @@
               <AppButton
                 v-if="batchList.length"
                 :loading="generating"
-                @click="generateBatch"
                 class="footer-btn"
+                @click="generateBatch"
               >
                 <el-icon><RefreshLeft /></el-icon> 重新生成
               </AppButton>
@@ -243,12 +442,15 @@
                 variant="accent"
                 :loading="generating"
                 :disabled="!batchRequirement.trim()"
-                @click="generateBatch"
                 class="footer-btn"
+                @click="generateBatch"
               >
                 <el-icon><MagicStick /></el-icon> 批量生成
               </AppButton>
-              <div v-if="batchProgress.active" class="batch-progress">
+              <div
+                v-if="batchProgress.active"
+                class="batch-progress"
+              >
                 <el-progress
                   :percentage="Math.round((batchProgress.done / batchProgress.total) * 100)"
                   :status="batchProgress.done >= batchProgress.total ? 'success' : undefined"
@@ -261,8 +463,8 @@
                 variant="accent"
                 :loading="saving"
                 :disabled="!batchSelectedCount || batchProgress.active"
-                @click="saveBatch"
                 class="footer-btn"
+                @click="saveBatch"
               >
                 批量保存{{ batchSelectedCount ? `（${batchSelectedCount}）` : '' }}
               </AppButton>
@@ -273,16 +475,46 @@
     </AppModal>
 
     <!-- 编辑角色弹窗 -->
-    <AppModal v-model:visible="editVisible" title="编辑角色" width="800px" height="70vh">
-      <div class="edit-modal-container" v-loading="editLoading" element-loading-text="加载角色详情...">
+    <AppModal
+      v-model:visible="editVisible"
+      title="编辑角色"
+      width="800px"
+      height="70vh"
+    >
+      <div
+        v-loading="editLoading"
+        class="edit-modal-container"
+        element-loading-text="加载角色详情..."
+      >
         <!-- Tab 栏固定在顶部 -->
-        <el-tabs v-model="editTab" class="char-tabs-fixed">
-          <el-tab-pane label="基础信息" name="basic" />
-          <el-tab-pane label="角色内容" name="content" />
-          <el-tab-pane label="关系网络" name="relations" />
-          <el-tab-pane label="关系图谱" name="graph" />
-          <el-tab-pane label="角色轨迹" name="trajectory" />
-          <Teleport defer to=".char-tabs-fixed .el-tabs__nav-wrap">
+        <el-tabs
+          v-model="editTab"
+          class="char-tabs-fixed"
+        >
+          <el-tab-pane
+            label="基础信息"
+            name="basic"
+          />
+          <el-tab-pane
+            label="角色内容"
+            name="content"
+          />
+          <el-tab-pane
+            label="关系网络"
+            name="relations"
+          />
+          <el-tab-pane
+            label="关系图谱"
+            name="graph"
+          />
+          <el-tab-pane
+            label="角色轨迹"
+            name="trajectory"
+          />
+          <Teleport
+            defer
+            to=".char-tabs-fixed .el-tabs__nav-wrap"
+          >
             <AppButton
               size="small"
               class="timeline-link-btn"
@@ -294,28 +526,55 @@
         </el-tabs>
         
         <!-- 内容区 -->
-        <div class="tab-content-scroll" :class="{ 'no-scroll': editTab === 'content' || editTab === 'graph' }">
-          <div v-if="editTab === 'basic'" class="tab-pane-content">
-            <CharacterFormFields :form="editForm" tab="basic" :genre="projectGenre" />
+        <div
+          class="tab-content-scroll"
+          :class="{ 'no-scroll': editTab === 'content' || editTab === 'graph' }"
+        >
+          <div
+            v-if="editTab === 'basic'"
+            class="tab-pane-content"
+          >
+            <CharacterFormFields
+              :form="editForm"
+              tab="basic"
+              :genre="projectGenre"
+            />
           </div>
-          <div v-else-if="editTab === 'content'" class="tab-pane-content content-tab">
-            <CharacterFormFields :form="editForm" tab="content" :genre="projectGenre" />
+          <div
+            v-else-if="editTab === 'content'"
+            class="tab-pane-content content-tab"
+          >
+            <CharacterFormFields
+              :form="editForm"
+              tab="content"
+              :genre="projectGenre"
+            />
           </div>
-          <div v-else-if="editTab === 'relations'" class="tab-pane-content">
+          <div
+            v-else-if="editTab === 'relations'"
+            class="tab-pane-content"
+          >
             <RelationshipEditor
               v-model="editRels"
               :characters="editRelCharacters"
               :relationship-types="relTypes"
             />
           </div>
-          <div v-else-if="editTab === 'graph'" class="tab-pane-content">
+          <div
+            v-else-if="editTab === 'graph'"
+            class="tab-pane-content"
+          >
             <CharacterGraphModal
               :project-id="projectId"
               :character-id="editId"
               :character-name="editForm.name"
+              :volume-version-id="volumeVersionId"
             />
           </div>
-          <div v-else-if="editTab === 'trajectory'" class="tab-pane-content">
+          <div
+            v-else-if="editTab === 'trajectory'"
+            class="tab-pane-content"
+          >
             <CharacterTrajectoryPanel
               ref="trajectoryPanelRef"
               :project-id="projectId"
@@ -328,15 +587,37 @@
 
       <template #footer>
         <div class="modal-footer-content">
-          <AppButton variant="danger" plain @click="removeCharacter" class="footer-btn">
+          <AppButton
+            variant="danger"
+            plain
+            class="footer-btn"
+            @click="removeCharacter"
+          >
             <el-icon><Delete /></el-icon> 删除
           </AppButton>
           <div class="footer-right">
-            <AppButton @click="editVisible = false" class="footer-btn">取消</AppButton>
-            <AppButton variant="ai" :loading="polishing" :disabled="!editForm.name.trim()" @click="polishEdit" class="footer-btn">
+            <AppButton
+              class="footer-btn"
+              @click="editVisible = false"
+            >
+              取消
+            </AppButton>
+            <AppButton
+              variant="ai"
+              :loading="polishing"
+              :disabled="!editForm.name.trim()"
+              class="footer-btn"
+              @click="polishEdit"
+            >
               <el-icon><MagicStick /></el-icon> AI 润色
             </AppButton>
-            <AppButton variant="accent" :loading="saving" :disabled="!editForm.name.trim()" @click="saveEdit" class="footer-btn">
+            <AppButton
+              variant="accent"
+              :loading="saving"
+              :disabled="!editForm.name.trim()"
+              class="footer-btn"
+              @click="saveEdit"
+            >
               保存修改
             </AppButton>
           </div>
@@ -348,46 +629,88 @@
     <CharacterCheckModal
       v-model:visible="checkVisible"
       :project-id="projectId"
+      :volume-version-id="volumeVersionId"
       @saved="loadCharacters"
     />
 
     <!-- 编辑轨迹弹窗（独立二级弹窗） -->
-    <AppModal v-model:visible="trajEditVisible" title="编辑轨迹" width="600px" height="auto">
+    <AppModal
+      v-model:visible="trajEditVisible"
+      title="编辑轨迹"
+      width="600px"
+      height="auto"
+    >
       <el-form :model="trajEditForm" label-width="90px">
         <el-form-item label="标题" required>
-          <el-input v-model="trajEditForm.title" placeholder="如：创业初期" />
+          <el-input v-model="trajEditForm.title" placeholder="如：创业初期"/>
         </el-form-item>
         <el-form-item label="时间范围">
           <div class="traj-time-range">
-            <el-input v-model="trajEditForm.start_time" placeholder="起始时间，如：2024年1月" />
+            <el-input v-model="trajEditForm.start_time" placeholder="起始时间，如：2024年1月"/>
             <span class="traj-time-separator">~</span>
-            <el-input v-model="trajEditForm.end_time" placeholder="结束时间，如：2024年6月" />
+            <el-input
+              v-model="trajEditForm.end_time"
+              placeholder="结束时间，如：2024年6月"
+            />
           </div>
         </el-form-item>
         <el-form-item label="涉及章节">
-          <el-input v-model="trajChapterIdsInput" placeholder="多个章节用逗号分隔，如：1,2,3" />
+          <el-input
+            v-model="trajChapterIdsInput"
+            placeholder="多个章节用逗号分隔，如：1,2,3"
+          />
         </el-form-item>
         <el-form-item label="描述">
-          <el-input v-model="trajEditForm.details.description" type="textarea" :rows="3" placeholder="详细描述..." />
+          <el-input
+            v-model="trajEditForm.details.description"
+            type="textarea"
+            :rows="3"
+            placeholder="详细描述..."
+          />
         </el-form-item>
         <el-form-item label="地点">
-          <el-input v-model="trajEditForm.details.location" placeholder="如：北京" />
+          <el-input
+            v-model="trajEditForm.details.location"
+            placeholder="如：北京"
+          />
         </el-form-item>
         <el-form-item label="情感状态">
-          <el-input v-model="trajEditForm.details.emotional_state" placeholder="如：焦虑" />
+          <el-input
+            v-model="trajEditForm.details.emotional_state"
+            placeholder="如：焦虑"
+          />
         </el-form-item>
         <el-form-item label="实力等级">
-          <el-input v-model="trajEditForm.details.power_level" placeholder="如：初级" />
+          <el-input
+            v-model="trajEditForm.details.power_level"
+            placeholder="如：初级"
+          />
         </el-form-item>
       </el-form>
       <template #footer>
         <div class="modal-footer-content">
-          <AppButton variant="ai" :loading="trajChecking" @click="checkTrajectory" class="footer-btn">
+          <AppButton
+            variant="ai"
+            :loading="trajChecking"
+            class="footer-btn"
+            @click="checkTrajectory"
+          >
             <el-icon><MagicStick /></el-icon> AI 检测
           </AppButton>
           <div class="footer-right">
-            <AppButton @click="trajEditVisible = false" class="footer-btn">取消</AppButton>
-            <AppButton variant="accent" :loading="trajSaving" :disabled="!trajEditForm.title.trim()" @click="saveTrajectory" class="footer-btn">
+            <AppButton
+              class="footer-btn"
+              @click="trajEditVisible = false"
+            >
+              取消
+            </AppButton>
+            <AppButton
+              variant="accent"
+              :loading="trajSaving"
+              :disabled="!trajEditForm.title.trim()"
+              class="footer-btn"
+              @click="saveTrajectory"
+            >
               保存
             </AppButton>
           </div>
@@ -403,38 +726,64 @@
       :close-on-click-modal="false"
       class="traj-check-dialog"
     >
-      <div v-loading="trajChecking" class="traj-check-content">
+      <div
+        v-loading="trajChecking"
+        class="traj-check-content"
+      >
         <template v-if="trajCheckResult">
-          <div v-if="trajCheckResult.issues && trajCheckResult.issues.length > 0" class="traj-issues">
+          <div
+            v-if="trajCheckResult.issues && trajCheckResult.issues.length > 0"
+            class="traj-issues"
+          >
             <div class="traj-issues-header">
               <el-icon><WarningFilled /></el-icon>
               <span>发现 {{ trajCheckResult.issues.length }} 个问题</span>
             </div>
-            <div v-for="(issue, idx) in trajCheckResult.issues" :key="idx" class="traj-issue-item">
-              <div class="traj-issue-desc">{{ issue.description }}</div>
-              <div v-if="issue.suggestion" class="traj-issue-suggestion">
+            <div
+              v-for="(issue, idx) in trajCheckResult.issues"
+              :key="idx"
+              class="traj-issue-item"
+            >
+              <div class="traj-issue-desc">
+                {{ issue.description }}
+              </div>
+              <div
+                v-if="issue.suggestion"
+                class="traj-issue-suggestion"
+              >
                 <span class="suggestion-label">建议：</span>{{ issue.suggestion }}
               </div>
-              <AppButton v-if="issue.fix" size="small" variant="accent" class="traj-fix-btn" @click="applyFix(issue)">
+              <AppButton
+                v-if="issue.fix"
+                size="small"
+                variant="accent"
+                class="traj-fix-btn"
+                @click="applyFix(issue)"
+              >
                 修复
               </AppButton>
             </div>
           </div>
-          <div v-else class="traj-check-pass">
+          <div
+            v-else
+            class="traj-check-pass"
+          >
             <el-icon><CircleCheckFilled /></el-icon>
             <span>轨迹数据完整，未发现问题</span>
           </div>
         </template>
       </div>
       <template #footer>
-        <AppButton @click="trajCheckVisible = false">关闭</AppButton>
+        <AppButton @click="trajCheckVisible = false">
+          关闭
+        </AppButton>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onBeforeUnmount, inject, nextTick } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, inject, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { Search, MagicStick, Delete, RefreshLeft, WarningFilled, CircleCheckFilled, DataLine } from '@element-plus/icons-vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -448,16 +797,27 @@ import CharacterGraphModal from './components/CharacterGraphModal.vue'
 import CharacterTrajectoryPanel from './components/CharacterTrajectoryPanel.vue'
 import { useProjectId } from '@/composables/useProjectId'
 import { useProjectStore } from '@/stores/project'
+import { useVolumeVersions } from '@/composables/useVolumeVersions'
 import { characterApi } from '@/api/character'
+import { volumeApi } from '@/api/volume'
 import { truncate } from '@/utils/format'
 import { showSuccess, showError } from '@/utils/notify'
-import { sourceLabel, sourceTagType } from './characterUtils'
+import { sourceLabel, sourceTagType, normalizeRoleType } from './characterUtils'
 import { useCharacterForm } from './useCharacterForm'
 
 const { projectId } = useProjectId()
+const router = useRouter()
 const projectStore = useProjectStore()
 const setPageHeader = inject('setPageHeader')
 const projectGenre = computed(() => projectStore.currentProject?.genre || 'general')
+// 卷版本上下文（全局，顶栏选择器为唯一入口）：下游角色按卷版本隔离
+const {
+  versions: volumeVersions,
+  currentId: volumeVersionId,
+  unboundOnly,
+  otherVersions,
+  load: loadVolumeVersionList,
+} = useVolumeVersions(projectId)
 
 const {
   relTypes,
@@ -469,7 +829,38 @@ const {
   editVisible, editLoading, editTab, editId, editForm, editRels,
   editRelCharacters, checkVisible,
   openEdit, saveEdit, polishEdit, removeCharacter, restoreCharacter,
-} = useCharacterForm(projectId)
+} = useCharacterForm(projectId, volumeVersionId)
+
+// 切换卷版本 → 重新拉取该版本下的角色
+watch(volumeVersionId, () => loadCharacters())
+
+// ---- 空状态与卷版本继承（§10 第 4/6 项）----
+const emptyText = computed(() => {
+  if (unboundOnly.value) {
+    return '项目尚无卷版本，当前展示「未绑定（历史）」存量角色；点击右上角「创建角色」开始添加'
+  }
+  return '当前卷版本暂无角色，点击右上角「创建角色」按钮开始添加'
+})
+
+const inheritSourceId = ref(null)
+const inheriting = ref(false)
+
+/** 从其它卷版本继承角色 / 时间线（懒复制，D5） */
+async function inheritFromVersion() {
+  const target = volumeVersions.value.find((v) => Number(v.id) === Number(volumeVersionId.value))
+  const source = otherVersions.value.find((v) => Number(v.id) === Number(inheritSourceId.value))
+  if (!target || !source) return
+  inheriting.value = true
+  try {
+    const data = await volumeApi.inheritVersion(projectId.value, target.version, source.version)
+    showSuccess(`已从「卷 v${source.version}」继承 ${data.characters || 0} 个角色`)
+    await loadCharacters()
+  } catch {
+    // 统一提示
+  } finally {
+    inheriting.value = false
+  }
+}
 
 const ROLE_FILTERS = ['主角', '反派', '配角', '路人']
 
@@ -507,7 +898,7 @@ const roleCounts = computed(() => {
 const factionOptions = computed(() => {
   const counts = {}
   activeChars.value.forEach((c) => {
-    ;(c.faction || '').split(',').forEach((f) => {
+    (c.faction || '').split(',').forEach((f) => {
       const t = f.trim()
       if (t) counts[t] = (counts[t] || 0) + 1
     })
@@ -674,8 +1065,10 @@ function applyFix(issue) {
 
 // ---- Header 右侧：操作按钮 ----
 
-onMounted(() => {
+onMounted(async () => {
   setPageHeader('角色管理', 'AI 生成、润色、检测与优化角色设定')
+  // 先取卷版本列表（校正全局选中值），再按版本拉角色
+  await loadVolumeVersionList()
   loadCharacters()
   loadRelTypes()
   
@@ -704,25 +1097,38 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 12px;
   height: 100%;
 }
 
-// 筛选栏
+// 空状态内的「从其它卷版本继承」提示
+.inherit-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+// 筛选栏（被 Teleport 到页头中部；窄屏时允许收缩，避免固定宽度溢出覆盖右侧按钮）
 .char-filter {
   display: flex;
   gap: 12px;
   padding: 6px 12px;
   border-radius: var(--radius-md);
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .filter-search {
   width: 200px;
+  min-width: 0;
+  flex: 1 1 160px;
 }
 
 .filter-select {
   width: 140px;
+  min-width: 0;
+  flex: 0 1 140px;
 }
 
 // 角色网格
@@ -795,6 +1201,8 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
   line-height: 1.6;
   display: -webkit-box;
+  // 标准属性在前、-webkit- 前缀在后：不支持的浏览器忽略前者，支持两者的浏览器由前缀版兜底
+  line-clamp: 2;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
@@ -852,8 +1260,8 @@ onBeforeUnmount(() => {
 .char-tabs-fixed {
   flex-shrink: 0;
   margin-bottom: 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.02);
+  border-bottom: 1px solid var(--line);
+  background: var(--overlay-faint);
   padding: 0;
   
   :deep(.el-tabs__header) {
@@ -914,7 +1322,7 @@ onBeforeUnmount(() => {
 .tab-content-scroll {
   flex: 1;
   padding: 16px 12px;
-  background: rgba(255, 255, 255, 0.01);
+  background: var(--overlay-faint);
   border-radius: 0 0 8px 8px;
   display: flex;
   flex-direction: column;
@@ -925,23 +1333,6 @@ onBeforeUnmount(() => {
     overflow-y: hidden;
   }
   
-  &::-webkit-scrollbar {
-    width: 6px;
-  }
-  
-  &::-webkit-scrollbar-track {
-    background: transparent;
-    margin: 4px 0;
-  }
-  
-  &::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.2);
-    border-radius: 3px;
-    
-    &:hover {
-      background: rgba(255, 255, 255, 0.35);
-    }
-  }
 }
 
 .tab-pane-content {
@@ -986,7 +1377,7 @@ onBeforeUnmount(() => {
 .editor-section {
   margin-top: 24px;
   padding-top: 20px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid var(--line-faint);
 }
 
 .editor-section-title {
@@ -1059,7 +1450,7 @@ onBeforeUnmount(() => {
   padding: 14px;
   border-radius: var(--radius-md);
   border: 1px solid var(--glass-border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--overlay-subtle);
   transition: opacity var(--transition-fast);
 
   &.is-unchecked {

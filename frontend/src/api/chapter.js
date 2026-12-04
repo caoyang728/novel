@@ -1,73 +1,89 @@
 /**
  * 章节相关 API
+ *
+ * URL 约定（RESTful）：
+ * - 集合级：`/chapters/`、`/chapters/<动作>/`（volume_id 走 query string 或 body）
+ * - 单章级：`/chapters/<cid>/...`（chapter_id 走 URL path）
  */
 import { api } from './request'
 
 /**
- * 流式端点 URL 构建器（配合 @/api/sse 的 streamRequestRaw 使用）
+ * 章节接口 URL 构建器（配合 @/api/sse 的 streamRequestRaw / createSseController 使用）
  */
 export const chapterUrls = {
-  generate: (pid) => `/api/projects/${pid}/chapters/generate/`,
-  content: (pid) => `/api/projects/${pid}/chapters/content/`,
-  verify: (pid) => `/api/projects/${pid}/chapters/verify/`,
-  verifyFix: (pid) => `/api/projects/${pid}/chapters/verify-fix/`,
-  split: (pid) => `/api/projects/${pid}/chapters/split/`,
-  chat: (pid) => `/api/projects/${pid}/chapters/chat/`,
-  readerReview: (pid) => `/api/projects/${pid}/chapters/reader-review/`,
-  batchCheck: (pid) => `/api/projects/${pid}/chapters/batch-check/`,
+  // ===== 集合级（多章 / 卷级批量） =====
+  list: (pid) => `/api/projects/${pid}/chapters/`,
+  create: (pid) => `/api/projects/${pid}/chapters/`,
+  // 概述生成 / 多章正文生成：均返回 {task_id}，进度由 generationTaskUrls 轮询
+  summaryGenerate: (pid) => `/api/projects/${pid}/chapters/summary/generate/`,
+  contentGenerateMulti: (pid) => `/api/projects/${pid}/chapters/content/generate/`,
+  batchVerify: (pid) => `/api/projects/${pid}/chapters/batch-verify/`,
   batchFix: (pid) => `/api/projects/${pid}/chapters/batch-fix/`,
-  save: (pid) => `/api/projects/${pid}/chapters/save/`,
-  status: (pid) => `/api/projects/${pid}/chapters/status/`,
-  hardDelete: (pid) => `/api/projects/${pid}/chapters/hard-delete/`,
+  readerReview: (pid) => `/api/projects/${pid}/chapters/reader-review/`,
   reorder: (pid) => `/api/projects/${pid}/chapters/reorder/`,
+
+  // ===== 单章级（chapter_id 走 URL path） =====
   detail: (pid, cid) => `/api/projects/${pid}/chapters/${cid}/`,
-  loadByVolume: (pid, vid) => `/api/projects/${pid}/chapters/volume/${vid}/load/`,
+  contentGenerate: (pid, cid) => `/api/projects/${pid}/chapters/${cid}/content/generate/`,
+  verify: (pid, cid) => `/api/projects/${pid}/chapters/${cid}/verify/`,
+  verifyFix: (pid, cid) => `/api/projects/${pid}/chapters/${cid}/verify-fix/`,
+  split: (pid, cid) => `/api/projects/${pid}/chapters/${cid}/split/`,
+  chat: (pid, cid) => `/api/projects/${pid}/chapters/${cid}/chat/`,
+  status: (pid, cid) => `/api/projects/${pid}/chapters/${cid}/status/`,
 }
 
 export const chapterApi = {
-  // 生成章节
-  generate: (projectId, data) => api.post(`/api/projects/${projectId}/chapters/generate/`, data),
+  // 按卷加载章节列表（volume_id 走 query string）
+  list: (projectId, volumeId) => api.get(chapterUrls.list(projectId), { params: { volume_id: volumeId } }),
 
-  // 获取/更新章节内容（后端均为 POST）
-  getContent: (projectId, data) => api.post(`/api/projects/${projectId}/chapters/content/`, data),
-  updateContent: (projectId, data) => api.post(`/api/projects/${projectId}/chapters/content/`, data),
+  // 新建章节
+  create: (projectId, data) => api.post(chapterUrls.create(projectId), data),
 
-  // 章节详情
-  getDetail: (projectId, chapterId) => api.get(`/api/projects/${projectId}/chapters/${chapterId}/`),
+  // 章节详情（含正文）
+  getDetail: (projectId, chapterId) => api.get(chapterUrls.detail(projectId, chapterId)),
 
-  // 加载章节（按卷）
-  loadByVolume: (projectId, volumeId) => api.get(`/api/projects/${projectId}/chapters/volume/${volumeId}/load/`),
+  // 更新章节（标题 / 概述 / 正文）
+  updateDetail: (projectId, chapterId, data) => api.patch(chapterUrls.detail(projectId, chapterId), data),
 
-  // 保存章节
-  save: (projectId, data) => api.post(`/api/projects/${projectId}/chapters/save/`, data),
+  // 永久删除章节（confirm_title 走 query string）
+  deleteChapter: (projectId, chapterId, confirmTitle) => api.del(`${chapterUrls.detail(projectId, chapterId)}?confirm_title=${encodeURIComponent(confirmTitle)}`),
 
-  // 章节状态（后端为 POST）
-  getStatus: (projectId) => api.post(`/api/projects/${projectId}/chapters/status/`),
+  // 章节状态操作（publish / archive / lock / unlock / soft_delete / restore）
+  status: (projectId, chapterId, data) => api.post(chapterUrls.status(projectId, chapterId), data),
 
-  // 验证章节
-  verify: (projectId, data) => api.post(`/api/projects/${projectId}/chapters/verify/`, data),
+  // 卷内章节重排
+  reorder: (projectId, data) => api.post(chapterUrls.reorder(projectId), data),
 
-  // 修复验证问题
-  verifyFix: (projectId, data) => api.post(`/api/projects/${projectId}/chapters/verify-fix/`, data),
+  // 整卷章节概述生成（异步任务）：body {volume_id, outline_version_id?} → {task_id}
+  summaryGenerate: (projectId, data) => api.post(chapterUrls.summaryGenerate(projectId), data),
 
-  // 拆分章节
-  split: (projectId, data) => api.post(`/api/projects/${projectId}/chapters/split/`, data),
+  // 多章正文生成（异步任务）：body {volume_id, start_chapter, end_chapter} → {task_id}
+  contentGenerateMulti: (projectId, data) => api.post(chapterUrls.contentGenerateMulti(projectId), data),
+}
 
-  // 重排序
-  reorder: (projectId, data) => api.post(`/api/projects/${projectId}/chapters/reorder/`, data),
+/**
+ * 生成任务接口 URL 构建器
+ *
+ * 章节侧概述 / 多章正文生成统一走「异步任务 + REST 轮询」（见 plan-chapter.md 12.5），
+ * 轮询接口不挂 `ai_gen` scope，沿用默认 60/min。
+ */
+export const generationTaskUrls = {
+  list: (pid) => `/api/projects/${pid}/generation-tasks/`,
+  status: (pid, tid) => `/api/projects/${pid}/generation-tasks/${tid}/`,
+  stop: (pid, tid) => `/api/projects/${pid}/generation-tasks/${tid}/stop/`,
+  restart: (pid, tid) => `/api/projects/${pid}/generation-tasks/${tid}/restart/`,
+}
 
-  // 硬删除
-  hardDelete: (projectId, data) => api.post(`/api/projects/${projectId}/chapters/hard-delete/`, data),
+export const generationTaskApi = {
+  // 任务列表（默认只回 running；供「进入页面检测进行中任务」使用）
+  list: (projectId, params, options) => api.get(generationTaskUrls.list(projectId), { params, ...(options || {}) }),
 
-  // 聊天
-  chat: (projectId, data) => api.post(`/api/projects/${projectId}/chapters/chat/`, data),
+  // 任务状态快照（前端轮询接口）
+  getStatus: (projectId, taskId, options) => api.get(generationTaskUrls.status(projectId, taskId), options || {}),
 
-  // 读者审阅
-  readerReview: (projectId, data) => api.post(`/api/projects/${projectId}/chapters/reader-review/`, data),
+  // 停止运行中的任务（E5：只有显式停止才真中断）
+  stop: (projectId, taskId, options) => api.post(generationTaskUrls.stop(projectId, taskId), {}, options || {}),
 
-  // 批量检查
-  batchCheck: (projectId, data) => api.post(`/api/projects/${projectId}/chapters/batch-check/`, data),
-
-  // 批量修复
-  batchFix: (projectId, data) => api.post(`/api/projects/${projectId}/chapters/batch-fix/`, data),
+  // 重新发起（R-b：僵死任务自救；仅清场，新任务由前端按缺口重新提交）
+  restart: (projectId, taskId, options) => api.post(generationTaskUrls.restart(projectId, taskId), {}, options || {}),
 }

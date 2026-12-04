@@ -129,13 +129,20 @@ def safe_parse_json(raw):
 
 # ========== 上下文格式化 ==========
 
-def format_worldview_context(project):
-    """格式化项目世界观设定为文本（新版：直接返回 Markdown 内容）"""
+def format_worldview_context(project, worldview=None):
+    """格式化项目世界观设定为文本（直接返回 Markdown 内容）
+
+    Args:
+        project: 项目
+        worldview: 指定世界观版本；显式传入则按该版本取词，
+            否则回退「最新锁定版本」（未锁定的世界观不参与取词）
+    """
     try:
         from apps.worldview.models import WorldView
-        worldview = WorldView.objects.filter(
-            project=project, is_deleted=False
-        ).order_by('-version').first()
+        if worldview is None:
+            worldview = WorldView.objects.filter(
+                project=project, is_locked=True, is_deleted=False
+            ).order_by('-version').first()
         if not worldview or not worldview.content:
             return '（暂无世界观设定）'
         return worldview.content
@@ -144,11 +151,58 @@ def format_worldview_context(project):
         return '（暂无世界观设定）'
 
 
-def format_characters_context(project):
-    """格式化项目人物清单为文本"""
+def resolve_outline_worldview(project, volume_version_id=None, outline_version_id=None):
+    """解析「版本 → 大纲 → 其绑定世界观版本」
+
+    主口径（`volume_version_id`）：`VolumeVersion → Outline → WorldView`。
+    挂卷版本即间接挂大纲版本（`VolumeVersion.outline` 是 FK），信息不丢失。
+
+    兼容口径（`outline_version_id`）：前端尚未切到卷版本入参时（§7.4 契约变更的过渡期），
+    仍按「来源大纲」直接解析；两条口径互斥，`volume_version_id` 优先。
+
+    均未传 / 解析不到时返回 None，由调用方回退「最新锁定世界观」。
+    """
+    try:
+        from apps.volume.models import VolumeVersion
+        if volume_version_id:
+            volume_version = VolumeVersion.objects.filter(
+                pk=volume_version_id, project=project, is_deleted=False
+            ).select_related('outline__worldview').first()
+            if not volume_version:
+                return None
+            outline = volume_version.outline
+            return outline.worldview if outline and outline.worldview_id else None
+        if outline_version_id:
+            from apps.outline.models import Outline
+            outline = Outline.objects.filter(
+                pk=outline_version_id, project=project, is_deleted=False
+            ).select_related('worldview').first()
+            if not outline or not outline.worldview_id:
+                return None
+            return outline.worldview
+        return None
+    except Exception as e:
+        logger.warning(
+            f"解析版本绑定世界观失败 "
+            f"(volume_version_id={volume_version_id}, outline_version_id={outline_version_id}): {e}"
+        )
+        return None
+
+
+def format_characters_context(project, volume_version=None):
+    """格式化人物清单为文本
+
+    Args:
+        project: 项目
+        volume_version: 指定卷版本；传入则只取该版本下的角色（`None` 表示不按版本收窄，
+            用于大纲 / 世界观等尚无卷版本的上游阶段）。未绑定的存量角色（NULL）
+            仅在未指定版本时可见。
+    """
     try:
         from apps.characters.models import Character
         characters = Character.objects.filter(project=project, is_deleted=False)
+        if volume_version is not None:
+            characters = characters.filter(volume_version=volume_version)
         if not characters.exists():
             return '（暂无人物设定）'
 
@@ -166,16 +220,8 @@ def format_characters_context(project):
                 details.append(f'身份：{char.identity}')
             if char.faction:
                 details.append(f'阵营：{char.faction}')
-            if char.personality:
-                details.append(f'性格：{char.personality}')
-            if char.backstory:
-                details.append(f'背景：{char.backstory}')
-            if char.motivation:
-                details.append(f'动机：{char.motivation}')
-            if char.abilities:
-                details.append(f'能力：{char.abilities}')
-            if char.development:
-                details.append(f'成长：{char.development}')
+            if char.tagline:
+                details.append(f'标签：{char.tagline}')
             if char.relationships:
                 rel_list = []
                 for rel in char.relationships:
@@ -186,6 +232,12 @@ def format_characters_context(project):
                             rel_list.append(f'{target}({rel_type})')
                 if rel_list:
                     details.append(f'关系：{", ".join(rel_list)}')
+            if char.content:
+                # 角色 Markdown 正文（性格/背景/动机等叙事性设定），过长时截断避免上下文爆炸
+                narrative = char.content.strip()
+                if len(narrative) > 300:
+                    narrative = narrative[:300] + '…'
+                details.append(f'设定：{narrative}')
             if details:
                 char_info += ' ' + '；'.join(details)
             parts.append(char_info)
@@ -196,11 +248,19 @@ def format_characters_context(project):
         return '（暂无人物设定）'
 
 
-def format_timeline_context(project):
-    """格式化项目时间线为文本"""
+def format_timeline_context(project, volume_version=None):
+    """格式化时间线为文本
+
+    Args:
+        project: 项目
+        volume_version: 指定卷版本；传入则只取该版本下的事件（`None` 表示不按版本收窄）
+    """
     try:
         from apps.timeline.models import TimelineEvent
-        events = TimelineEvent.objects.filter(project=project, is_active=True).order_by('start_year', 'start_month', 'end_year', 'end_month')
+        events = TimelineEvent.objects.filter(project=project, is_active=True)
+        if volume_version is not None:
+            events = events.filter(volume_version=volume_version)
+        events = events.order_by('start_year', 'start_month', 'end_year', 'end_month')
         if not events.exists():
             return '（暂无时间线）'
 

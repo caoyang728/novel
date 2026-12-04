@@ -1,0 +1,265 @@
+// ============================================================
+// 亮色主题 Token 层（阶段一）
+// ============================================================
+// 激活方式：<html> 移除 class="dark"（Element Plus 暗色变量随之失效）
+// 与 variables.scss（毛玻璃 Token 真源）/ element-dark.scss（Element Plus 覆写真源）成对，
+// 那两处 `:root` 是**暗色（默认）**，本文件是**亮色**覆盖层。
+//
+// 选择器用 `html:not(.dark)`：
+//   - html:not(.dark)        → (0,1,1) 高于 `:root` (0,1,0)，可覆盖 variables.scss / element-dark.scss
+//   - html:not(.dark) .xxx   → (0,2,1) 高于 element-dark.scss 的 `.xxx`（含 !important 的同样取胜）
+// 故本文件无需依赖引入顺序（index.scss 中排在 element-dark 之后，双保险）。
+//
+// 阶段一范围：只覆盖 **Token 与 Element Plus 组件皮肤**（即 var() 可覆盖的部分）。
+// 未覆盖：组件内硬编码色（30 个文件 152 处 rgba(255,255,255,x) 等），见 plan-nav-rail.md 第九节。
+// ============================================================
+
+html:not(.dark) {
+  // ---- 页面背景 ----
+  --app-bg:
+    radial-gradient(1200px 800px at 15% -10%, rgba(99, 102, 241, 0.10), transparent 60%),
+    radial-gradient(1000px 700px at 110% 20%, rgba(168, 85, 247, 0.08), transparent 55%),
+    linear-gradient(160deg, #f8fafc 0%, #eef2ff 50%, #f6f8fc 100%);
+
+  // ---- 毛玻璃层级：暗色靠「白色低透明叠在深底」抬升，亮色靠「白色高透明度」抬升 ----
+  --glass-bg-1: rgba(255, 255, 255, 0.72);
+  --glass-bg-2: rgba(255, 255, 255, 0.88);
+  --glass-bg-3: rgba(255, 255, 255, 0.96);
+  --glass-border: rgba(15, 23, 42, 0.10);
+  --glass-border-strong: rgba(15, 23, 42, 0.20);
+  --glass-shadow: 0 8px 32px rgba(15, 23, 42, 0.10);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.60);
+
+  // ---- 交互叠层：白色低透明 → 深色低透明（亮底上白色叠层不可见）----
+  --overlay-faint: rgba(15, 23, 42, 0.02);
+  --overlay-subtle: rgba(15, 23, 42, 0.03);
+  --overlay-weak: rgba(15, 23, 42, 0.04);
+  --overlay-soft: rgba(15, 23, 42, 0.05);
+  --overlay: rgba(15, 23, 42, 0.07);
+  --overlay-strong: rgba(15, 23, 42, 0.10);
+
+  // ---- 分隔线：白线 → 深线 ----
+  --line-faint: rgba(15, 23, 42, 0.06);
+  --line: rgba(15, 23, 42, 0.10);
+  --line-strong: rgba(15, 23, 42, 0.16);
+
+  // ---- 滚动条 ----
+  --scrollbar-thumb: rgba(15, 23, 42, 0.18);
+  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.28);
+
+  // ---- 代码 / 终端块：深色内嵌块 → 浅灰内嵌块 ----
+  --code-bg: rgba(15, 23, 42, 0.06);
+
+  // ---- 主色：白底上 #818cf8 对比度不足，改用更深的 indigo ----
+  --primary: #6366f1;
+  --primary-dark: #4f46e5;
+  --primary-glow: 0 4px 20px rgba(99, 102, 241, 0.25);
+
+  // ---- 文字 ----
+  --text-primary: rgba(15, 23, 42, 0.92);
+  --text-regular: rgba(30, 41, 59, 0.82);
+  --text-secondary: rgba(71, 85, 105, 0.92);
+  --text-muted: rgba(100, 116, 139, 0.90);
+
+  // ---- Element Plus 基础变量 ----
+  --el-color-primary: #6366f1;
+  --el-color-primary-dark-2: #4f46e5;
+
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #f5f7fb;
+  --el-bg-color-overlay: #ffffff;
+
+  --el-text-color-primary: rgba(15, 23, 42, 0.92);
+  --el-text-color-regular: rgba(30, 41, 59, 0.82);
+  --el-text-color-secondary: rgba(71, 85, 105, 0.92);
+  --el-text-color-placeholder: rgba(100, 116, 139, 0.80);
+
+  --el-border-color: rgba(15, 23, 42, 0.12);
+  --el-border-color-light: rgba(15, 23, 42, 0.08);
+  --el-border-color-lighter: rgba(15, 23, 42, 0.06);
+
+  --el-fill-color: rgba(15, 23, 42, 0.04);
+  --el-fill-color-light: rgba(15, 23, 42, 0.03);
+  --el-fill-color-lighter: rgba(15, 23, 42, 0.02);
+  --el-fill-color-blank: #ffffff;
+
+  --el-input-bg-color: #ffffff;
+  --el-input-border-color: rgba(15, 23, 42, 0.12);
+  --el-input-hover-border-color: rgba(15, 23, 42, 0.22);
+  --el-input-focus-border-color: #6366f1;
+
+  --el-mask-color: rgba(15, 23, 42, 0.35);
+  --el-mask-color-extra-light: rgba(15, 23, 42, 0.18);
+
+  // ---- 书籍卡片（首页书架）：深色实体书 → 浅色纸感卡片 ----
+  --book-bg-1: rgba(255, 255, 255, 0.96);
+  --book-bg-2: rgba(248, 250, 252, 0.98);
+  --book-bg-3: rgba(241, 245, 249, 0.99);
+  --book-border: rgba(15, 23, 42, 0.12);
+  --book-divider: rgba(15, 23, 42, 0.08);
+  --book-shadow: rgba(15, 23, 42, 0.14);
+  --book-shadow-soft: rgba(15, 23, 42, 0.06);
+  --book-inset: rgba(15, 23, 42, 0.03);
+  --book-footer-bg: rgba(15, 23, 42, 0.03);
+  --book-title: rgba(15, 23, 42, 0.92);
+  --book-title-shadow: rgba(255, 255, 255, 0.6);
+  --book-desc: rgba(71, 85, 105, 0.88);
+  --book-date: rgba(100, 116, 139, 0.8);
+  --book-menu: rgba(100, 116, 139, 0.7);
+
+  // ---- 时间线页（筛选栏 / 视图切换 / 年份吸顶条）：深色控件 → 白底控件 ----
+  --tl-field-bg: #ffffff;
+  --tl-field-border: rgba(15, 23, 42, 0.14);
+  --tl-option-bg: #ffffff;
+  --tl-option-text: rgba(15, 23, 42, 0.92);
+  --tl-toggle-bg: rgba(15, 23, 42, 0.05);
+  --tl-toggle-border: rgba(15, 23, 42, 0.10);
+  --tl-toggle-hover-bg: rgba(15, 23, 42, 0.07);
+  // 年份吸顶条要盖住下方滚动内容，取值贴近亮色玻璃面板的实际底色
+  --tl-marker-bg: rgba(248, 250, 252, 0.96);
+}
+
+// ============================================================
+// Element Plus 组件皮肤（element-dark.scss 中硬编码的白色叠层需反向）
+// ============================================================
+
+// 按钮
+html:not(.dark) .el-button {
+  --el-button-bg-color: #ffffff;
+  --el-button-border-color: rgba(15, 23, 42, 0.14);
+  --el-button-text-color: var(--text-primary);
+  --el-button-hover-bg-color: rgba(15, 23, 42, 0.04);
+  --el-button-hover-border-color: rgba(15, 23, 42, 0.24);
+  --el-button-hover-text-color: var(--text-primary);
+  --el-button-active-bg-color: rgba(15, 23, 42, 0.06);
+}
+
+// 输入类
+html:not(.dark) .el-input__wrapper,
+html:not(.dark) .el-input-number .el-input__wrapper,
+html:not(.dark) .el-select__wrapper {
+  background: #ffffff !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+html:not(.dark) .el-textarea__inner {
+  background: #ffffff !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+html:not(.dark) .el-input__count {
+  background: rgba(15, 23, 42, 0.06) !important;
+}
+
+html:not(.dark) .el-input-number .el-input-number__decrease,
+html:not(.dark) .el-input-number .el-input-number__increase {
+  background: rgba(15, 23, 42, 0.04) !important;
+}
+
+// 浮层类（下拉 / 消息 / 气泡）
+html:not(.dark) .el-select-dropdown,
+html:not(.dark) .el-dropdown-menu,
+html:not(.dark) .el-message {
+  background: rgba(255, 255, 255, 0.98) !important;
+}
+
+html:not(.dark) .el-select-dropdown__item {
+
+  &:hover,
+  &.hover {
+    background: rgba(15, 23, 42, 0.05) !important;
+  }
+}
+
+// 弹窗（AppModal 全局玻璃皮肤）
+html:not(.dark) .el-overlay:has(.app-glass-dialog) {
+  background: rgba(15, 23, 42, 0.28) !important;
+}
+
+html:not(.dark) .app-glass-dialog {
+  background: rgba(255, 255, 255, 0.98) !important;
+  border-color: rgba(15, 23, 42, 0.10);
+  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.70);
+
+  .el-dialog__header,
+  .el-dialog__footer {
+    border-color: rgba(15, 23, 42, 0.08);
+  }
+}
+
+// Loading 遮罩
+html:not(.dark) .el-loading-mask {
+  background: rgba(248, 250, 252, 0.70) !important;
+}
+
+// Tag 默认皮肤
+html:not(.dark) .el-tag {
+  background: rgba(15, 23, 42, 0.05);
+}
+
+// Tag 语义色皮肤：暗色基线用的是高亮浅色（#818cf8 / #34d399 / #f87171），
+// 在白底上对比度不足，且会被上面「默认皮肤」的灰底覆盖，故按变体单独反相。
+// `:not(.el-tag--dark)` 排除 `effect="dark"` 的实色标签（保持实底 + 白字）
+html:not(.dark) .el-tag.el-tag--primary:not(.el-tag--dark) {
+  background: rgba(99, 102, 241, 0.10);
+  border-color: rgba(99, 102, 241, 0.30);
+  color: #4f46e5;
+}
+
+html:not(.dark) .el-tag.el-tag--success:not(.el-tag--dark) {
+  background: rgba(16, 185, 129, 0.10);
+  border-color: rgba(16, 185, 129, 0.30);
+  color: #047857;
+}
+
+html:not(.dark) .el-tag.el-tag--danger:not(.el-tag--dark) {
+  background: rgba(239, 68, 68, 0.10);
+  border-color: rgba(239, 68, 68, 0.30);
+  color: #b91c1c;
+}
+
+// 表格
+html:not(.dark) .el-table {
+  --el-table-header-bg-color: rgba(15, 23, 42, 0.04);
+  --el-table-row-hover-bg-color: rgba(15, 23, 42, 0.04);
+
+  th.el-table__cell {
+    background: rgba(15, 23, 42, 0.04) !important;
+  }
+}
+
+// Skeleton
+html:not(.dark) .el-skeleton {
+  --el-skeleton-color: rgba(15, 23, 42, 0.05);
+  --el-skeleton-to-color: rgba(15, 23, 42, 0.09);
+}
+
+// ============================================================
+// 全局工具类中硬编码的白色叠层（index.scss）
+// ============================================================
+
+// 输入框：暗色为 rgba(255,255,255,0.04)，亮色下需反转为白底
+html:not(.dark) .glass-input {
+  background: rgba(255, 255, 255, 0.85);
+}
+
+// 悬停抬升阴影：暗色是纯黑投影，亮色下改为淡投影
+html:not(.dark) .glass-panel-hover:hover {
+  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.14), var(--glass-highlight);
+}
+
+// 回收站卡片：暗色靠「深底变淡」表达已删除，亮色白底再叠加 0.68 透明度会近乎不可见
+html:not(.dark) .book-card--deleted {
+  opacity: 0.85;
+}
+
+// ============================================================
+// 滚动条（index.scss 中为白色低透明，亮色下不可见）
+// ============================================================
+html:not(.dark) ::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.18);
+
+  &:hover {
+    background: rgba(15, 23, 42, 0.28);
+  }
+}

@@ -20,12 +20,10 @@ class ChapterList(models.Model):
 
     STATE_NORMAL = 'normal'
     STATE_LOCKED = 'locked'
-    STATE_DELETED = 'deleted'
 
     STATE_CHOICES = [
         (STATE_NORMAL, '正常'),
         (STATE_LOCKED, '已锁定'),
-        (STATE_DELETED, '已删除'),
     ]
 
     volume = models.ForeignKey(Volume, on_delete=models.CASCADE, related_name='chapter_list', verbose_name='卷')
@@ -35,6 +33,8 @@ class ChapterList(models.Model):
     content = models.TextField(blank=True, default='', verbose_name='章节内容')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_DRAFT, verbose_name='状态')
     state = models.CharField(max_length=20, choices=STATE_CHOICES, default=STATE_NORMAL, verbose_name='保护状态')
+    # 软删除（P9：与全项目 `is_deleted` 约定对齐，不再占用 `state='deleted'`）
+    is_deleted = models.BooleanField(default=False, db_index=True, verbose_name='是否删除')
     word_count = models.IntegerField(default=0, verbose_name='字数')
     published_at = models.DateTimeField(null=True, blank=True, verbose_name='发布时间')
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='创建时间')

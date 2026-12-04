@@ -1,46 +1,124 @@
 <template>
-  <div class="wv-doc-view" v-loading="docLoading">
+  <div
+    v-loading="docLoading"
+    class="wv-doc-view"
+  >
+    <!-- Header 右侧：世界观版本下拉（与大纲 / 卷页保持一致的 el-select 外观） -->
+    <Teleport
+      defer
+      to="#header-right-teleport"
+    >
+      <el-select
+        :model-value="currentVersion?.id"
+        size="small"
+        class="header-version-select"
+        style="width: 160px"
+        placeholder="选择世界观版本"
+        :no-data-text="'暂无世界观版本'"
+        title="选择世界观版本（已删除版本可恢复）"
+        @change="handleSelectVersion"
+      >
+        <el-option
+          v-for="v in versions"
+          :key="v.id"
+          :label="`v${v.version_number}${v.is_deleted ? '（已删除）' : ''}${v.is_locked ? '（锁定）' : ''}`"
+          :value="v.id"
+        >
+          <span class="header-version-option">
+            <span class="header-version-option__label">v{{ v.version_number }}</span>
+            <el-tag
+              v-if="v.is_locked"
+              size="small"
+              type="warning"
+              effect="dark"
+              class="header-version-option__tag"
+            >
+              锁定
+            </el-tag>
+            <el-tag
+              v-if="v.is_deleted"
+              size="small"
+              type="danger"
+              effect="dark"
+              class="header-version-option__tag"
+            >
+              已删除
+            </el-tag>
+          </span>
+        </el-option>
+      </el-select>
+    </Teleport>
+
     <div class="wv-doc-workspace">
       <!-- 左：世界观文档编辑/预览 -->
       <section class="wv-doc-main glass-panel">
         <template v-if="currentVersion || content">
           <div class="wv-doc-toolbar">
             <div class="toolbar-left">
-              <el-tag v-if="currentVersion" size="small" effect="dark" class="version-tag">v{{ currentVersion.version_number }}</el-tag>
+              <el-tag
+                v-if="currentVersion"
+                size="small"
+                effect="dark"
+                class="version-tag"
+              >
+                v{{ currentVersion.version_number }}
+              </el-tag>
               <span class="word-count">{{ content.length }} 字</span>
               <template v-if="!locked">
-                <AppButton size="small" variant="warning" :disabled="isStreaming" @click="handleLock">
+                <AppButton
+                  size="small"
+                  variant="warning"
+                  :disabled="isStreaming || readOnly"
+                  @click="handleLock"
+                >
                   <el-icon><Lock /></el-icon> 锁定
                 </AppButton>
-                <AppButton size="small" variant="danger" :disabled="isStreaming" @click="handleDeleteVersion">
+                <AppButton
+                  size="small"
+                  variant="danger"
+                  :disabled="isStreaming || readOnly"
+                  @click="handleDeleteVersion"
+                >
                   <el-icon><Delete /></el-icon> 删除
                 </AppButton>
                 <AppButton
-                size="small"
-                variant="accent"
-                :loading="saving"
-                :disabled="isStreaming || !content.trim()"
-                @click="handleSave"
-              >
-                <el-icon><DocumentChecked /></el-icon> 保存
-              </AppButton>
+                  size="small"
+                  variant="accent"
+                  :loading="saving"
+                  :disabled="isStreaming || !content.trim() || readOnly"
+                  @click="handleSave"
+                >
+                  <el-icon><DocumentChecked /></el-icon> 保存
+                </AppButton>
               </template>
               <template v-else>
-                <AppButton size="small" variant="grey" @click="handleUnlock">
+                <AppButton
+                  size="small"
+                  variant="grey"
+                  :disabled="readOnly"
+                  @click="handleUnlock"
+                >
                   <el-icon><Lock /></el-icon> 解锁
                 </AppButton>
               </template>
               <AppButton
                 size="small"
                 :loading="saving"
-                :disabled="isStreaming || !content.trim()"
+                :disabled="isStreaming || !content.trim() || readOnly"
                 @click="handleSaveAs"
               >
                 <el-icon><DocumentCopy /></el-icon> 另存
               </AppButton>
             </div>
             <div class="toolbar-right">
-              <el-radio-group v-model="mode" size="small" class="mode-switch">
+              <!-- 锁定版本只能查看，不展示「编辑 / 预览」切换 -->
+              <el-radio-group
+                v-if="!locked"
+                v-model="mode"
+                size="small"
+                class="mode-switch"
+                :disabled="readOnly"
+              >
                 <el-radio-button value="edit">
                   <el-icon><EditPen /></el-icon> 编辑
                 </el-radio-button>
@@ -57,11 +135,14 @@
               v-model="content"
               type="textarea"
               class="wv-doc-textarea"
-              :disabled="locked"
+              :disabled="locked || readOnly"
               resize="none"
               placeholder="在这里编写世界观文档，或通过右侧 AI 助手描述需求自动生成..."
             />
-            <div v-else class="wv-doc-preview">
+            <div
+              v-else
+              class="wv-doc-preview"
+            >
               <template v-if="content.trim()">
                 <!--
                   Diff 展示逻辑（由 MarkdownRenderer 内置 LCS diff 算法处理）：
@@ -79,12 +160,21 @@
                   :baseline="baseline"
                 />
               </template>
-              <EmptyState v-else icon="Reading" text="暂无世界观文档" />
+              <EmptyState
+                v-else
+                icon="Reading"
+                text="暂无世界观文档"
+              />
             </div>
           </div>
         </template>
 
-        <EmptyState v-else icon="Reading" text="暂无世界观文档版本，在右侧 AI 助手中描述你的故事题材与设定，即可开始构建" class="wv-doc-empty" />
+        <EmptyState
+          v-else
+          icon="Reading"
+          text="暂无世界观文档版本，在右侧 AI 助手中描述你的故事题材与设定，即可开始构建"
+          class="wv-doc-empty"
+        />
       </section>
 
       <!-- 右：AI 聊天 -->
@@ -94,23 +184,43 @@
         :messages="messages"
         :is-streaming="isStreaming"
         :streaming-msg-id="streamingMsgId"
-        :disabled="locked"
-        :locked="locked"
-        :input-placeholder="locked ? '当前版本已锁定，无法发送消息' : '描述你想要的题材、风格、设定...'"
+        :disabled="chatLockedFinal"
+        :locked="chatLockedFinal"
+        :input-placeholder="chatLockedFinal ? '当前版本不可编辑' : '描述你想要的题材、风格、设定...'"
         @send="handleSend"
         @stop="stopStreaming"
         @new-chat="handleNewChat"
       >
         <template #header-actions>
-          <el-select v-model="contextCount" size="small" class="context-select" title="对话携带的上下文轮数">
-            <el-option label="全部上下文" value="all" />
-            <el-option label="最近 5 轮" value="5" />
-            <el-option label="最近 10 轮" value="10" />
-            <el-option label="最近 20 轮" value="20" />
+          <el-select
+            v-model="contextCount"
+            size="small"
+            class="context-select"
+            title="对话携带的上下文轮数"
+          >
+            <el-option
+              label="全部上下文"
+              value="all"
+            />
+            <el-option
+              label="最近 5 轮"
+              value="5"
+            />
+            <el-option
+              label="最近 10 轮"
+              value="10"
+            />
+            <el-option
+              label="最近 20 轮"
+              value="20"
+            />
           </el-select>
         </template>
         <template #message-end>
-          <div v-if="quickOptions.length && !isStreaming" class="quick-options">
+          <div
+            v-if="quickOptions.length && !isStreaming"
+            class="quick-options"
+          >
             <button
               v-for="(opt, i) in quickOptions"
               :key="i"
@@ -122,6 +232,43 @@
           </div>
         </template>
       </ChatPanel>
+
+      <!-- 已删除版本覆盖层：模糊背景 + 恢复 / 预览 / 删除 -->
+      <div
+        v-if="isDeletedVersion && !overlayPreview"
+        class="deleted-version-overlay"
+      >
+        <div class="deleted-overlay-body">
+          <span class="deleted-overlay-title">该版本已删除（回收站）</span>
+          <span class="deleted-overlay-sub">
+            v{{ currentVersion?.version_number }}
+            <!-- 犹豫期剩余天数：超过 7 天后不再展示 -->
+            <template v-if="graceDays > 0"> · 犹豫期剩余 {{ graceDays }} 天</template>
+          </span>
+          <div class="deleted-overlay-actions">
+            <AppButton
+              variant="accent"
+              @click="handleRestoreVersion"
+            >
+              <el-icon><RefreshLeft /></el-icon> 恢复
+            </AppButton>
+            <AppButton
+              variant="grey"
+              @click="handlePreviewDeleted"
+            >
+              <el-icon><View /></el-icon> 预览
+            </AppButton>
+            <AppButton
+              variant="danger"
+              :disabled="!deleteAllowed"
+              :title="graceDays > 0 ? `犹豫期剩余 ${graceDays} 天，暂不可删` : ''"
+              @click="handleDeleteDeleted"
+            >
+              <el-icon><Delete /></el-icon> 删除
+            </AppButton>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -129,7 +276,7 @@
 <script setup>
 import { ref, computed, inject, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
-import { EditPen, View, Lock, Delete, DocumentChecked, DocumentCopy } from '@element-plus/icons-vue'
+import { EditPen, View, Lock, Delete, DocumentChecked, DocumentCopy, RefreshLeft } from '@element-plus/icons-vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import MarkdownRenderer from '@/components/common/MarkdownRenderer.vue'
@@ -143,7 +290,6 @@ import { showSuccess, showError, showWarning } from '@/utils/notify'
 import { showConfirmModal } from '@/utils/modal'
 
 const setPageHeader = inject('setPageHeader')
-const pageHeaderRightRef = inject('pageHeaderRightRef')
 const { projectId } = useProjectId()
 
 const sseController = createSseController()
@@ -171,7 +317,27 @@ const contextCount = ref('5')
 const streamingMsgId = ref(null) // 当前正在流式的消息 ID
 let typewriterTimer = null // 打字机效果定时器引用
 
-const locked = computed(() => !!currentVersion.value?.is_finalized)
+const locked = computed(() => !!currentVersion.value?.is_locked)
+
+// ---- 已删除版本（级联软删）恢复/预览/删除 ----
+const DELETION_GRACE_DAYS = 7 // 犹豫期（天）
+const overlayPreview = ref(false) // 覆盖层「预览」只读态
+const isDeletedVersion = computed(() => !!currentVersion.value?.is_deleted)
+const deletedAt = computed(() => currentVersion.value?.deleted_at || null)
+const graceDays = computed(() => remainingGraceDays(deletedAt.value))
+const deleteAllowed = computed(() => graceDays.value <= 0)
+// 已删除版本预览后进入纯只读：禁一切编辑/生成/AI
+const readOnly = computed(() => isDeletedVersion.value && overlayPreview.value)
+const chatLockedFinal = computed(() => locked.value || readOnly.value)
+
+/** 剩余犹豫期天数（不足/为 0 返回 0 表示可删除；deleted_at 缺失视为不可删保护） */
+function remainingGraceDays(deletedAt) {
+  if (!deletedAt) return 1
+  const ts = new Date(deletedAt).getTime()
+  if (Number.isNaN(ts)) return 1
+  const elapsedDays = (Date.now() - ts) / 86400000
+  return Math.max(0, Math.ceil(DELETION_GRACE_DAYS - elapsedDays))
+}
 
 /** 滚动聊天面板到底部 */
 function scrollChatToBottom() {
@@ -205,7 +371,7 @@ const lastAssistantOptions = computed(() => {
   const msgs = messages.value
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i]
-    if (m.role === 'assistant' && m.content && Array.isArray(m.options) && m.options.length) {
+    if (m.role === 'assistant' && (m.content || m.question) && Array.isArray(m.options) && m.options.length) {
       return [...m.options]
     }
   }
@@ -253,7 +419,7 @@ async function loadVersions(selectId = null) {
       await doLoadVersion(versions.value[0])
     } else {
       // 无版本时：加载文档内容，显示虚拟 v1
-      currentVersion.value = { id: null, version_number: 1, is_finalized: false }
+      currentVersion.value = { id: null, version_number: 1, is_locked: false }
       try {
         const docRes = await worldviewApi.get(projectId.value)
         const docData = docRes || {}
@@ -274,12 +440,14 @@ async function doLoadVersion(version, { reloadChat = false } = {}) {
     currentVersion.value = {
       ...version,
       version_number: data.version_number ?? version.version_number,
-      is_finalized: data.is_finalized ?? version.is_finalized,
+      is_locked: data.is_locked ?? version.is_locked,
       last_question: data.last_question || '',
       last_options: data.last_options || [],
     }
     loadSnapshot(data.content)
     mode.value = 'preview'
+    // 切换版本后重置覆盖层预览态（由 data.is_deleted 驱动，切回已删除版本仍回模糊态）
+    overlayPreview.value = false
     // 重置 pending 数据为版本中保存的值
     pendingQuestion.value = data.last_question || ''
     pendingOptions.value = data.last_options || []
@@ -306,8 +474,8 @@ function handleSelectVersion(versionId) {
         doLoadVersion(version, { reloadChat: true })
       },
       onCancel: () => {
-        // 重置下拉框到当前版本（用户取消切换）
-        refreshHeader()
+        // 取消切换：下拉框由 :model-value 绑定 currentVersion，无需手动重置
+        // refreshHeader()
       },
     })
     return
@@ -315,22 +483,7 @@ function handleSelectVersion(versionId) {
   doLoadVersion(version, { reloadChat: true })
 }
 
-// ---- Header 右侧：版本选择下拉 ----
-// 使用全局回调处理 v-html 渲染的 select 事件（v-html 无法绑定 Vue 事件）
-
-function refreshHeader() {
-  const v = currentVersion.value
-  const versionOptions = versions.value
-    .map((ver) => `<option value="${ver.id}" ${ver.id === v?.id ? 'selected' : ''}>v${ver.version_number}${ver.is_finalized ? ' (已定稿)' : ''}</option>`)
-    .join('')
-  pageHeaderRightRef.value = `
-    <div style="display:flex;align-items:center;gap:8px;">
-      <select id="wv-version-select" onchange="window.__wvVersionSelect(parseInt(this.value))" style="height:28px;padding:0 8px;border-radius:6px;background:#1e293b;color:#e2e8f0;border:1px solid #334155;font-size:12px;cursor:pointer;outline:none;">
-        ${versionOptions || '<option value="">暂无版本</option>'}
-      </select>
-    </div>
-  `
-}
+// ---- Header 右侧：版本选择下拉（改为模板内 el-select + Teleport，不再使用 v-html） ----
 
 /** 刷新版本列表元数据（不重新加载版本内容，避免清空聊天） */
 async function refreshVersionList(switchToId = null) {
@@ -348,7 +501,7 @@ async function refreshVersionList(switchToId = null) {
       }
     }
   } else if (currentVersion.value?.id) {
-    // 保持当前版本，同步最新状态（如 is_finalized）
+    // 保持当前版本，同步最新状态（如 is_locked）
     const updated = versions.value.find(v => v.id === currentVersion.value.id)
     if (updated) {
       currentVersion.value = {
@@ -358,11 +511,11 @@ async function refreshVersionList(switchToId = null) {
       }
     }
   }
-  refreshHeader()
+  // refreshHeader()  // 下拉由模板 el-select 绑定 versions / currentVersion，无需手动刷新
 }
 
 watch(currentVersion, (newVal, oldVal) => {
-  refreshHeader()
+  // refreshHeader()  // 同上：模板绑定已自动同步
   // 版本切换时自动重载聊天
   if (newVal && oldVal && newVal.id !== oldVal.id && !isStreaming.value) {
     clearMessages()
@@ -375,10 +528,11 @@ async function handleSave() {
   // 保存按钮：将对话产生的内容变更持久化到当前版本。
   // 保存后 baseline.value = content.value，diff 消失。
   // 后续对话会再次产生 content !== baseline，diff 重新出现。
-  if (!projectId.value) return
+  // 返回是否保存成功，供「未保存修改时锁定」流程判断是否继续。
+  if (!projectId.value) return false
   if (!content.value.trim()) {
     showError('文档为空，无法保存')
-    return
+    return false
   }
   saving.value = true
   try {
@@ -400,9 +554,11 @@ async function handleSave() {
     try {
       await refreshVersionList()
     } catch (e) { console.warn('刷新版本列表失败:', e) }
+    return true
   } catch (err) {
     showError('保存失败')
     console.error(err)
+    return false
   } finally {
     saving.value = false
   }
@@ -448,6 +604,26 @@ async function handleSaveAs() {
 
 async function handleLock() {
   if (!currentVersion.value) return
+  // 有未保存修改时先拦截：提示需先保存，避免「锁定」静默丢弃修改
+  if (hasUnsavedChanges()) {
+    showConfirmModal({
+      title: '需要先保存',
+      message: '当前版本有未保存的修改，锁定前需要先保存，否则这些修改将丢失。',
+      confirmText: '保存并锁定',
+      cancelText: '取消',
+      variant: 'accent',
+      onConfirm: async (close) => {
+        close()
+        const ok = await handleSave()
+        if (ok) lockVersion()
+      },
+    })
+    return
+  }
+  lockVersion()
+}
+
+function lockVersion() {
   showConfirmModal({
     title: '锁定版本',
     message: `确定锁定 v${currentVersion.value.version_number} 版本吗？锁定后将无法修改文档内容和发送聊天消息。`,
@@ -461,7 +637,7 @@ async function handleLock() {
         clearMessages()
         await loadVersions(currentVersion.value.id)
       } catch {
-        showError('锁定失败')
+        // request.js 已统一提示后端错误
       }
     },
   })
@@ -483,7 +659,7 @@ async function handleUnlock() {
         clearMessages()
         loadWelcome()
       } catch {
-        showError('解锁失败')
+        // request.js 已统一提示后端错误（含「已被 N 个大纲版本引用，无法解锁」的引用拦截文案）
       }
     },
   })
@@ -491,14 +667,14 @@ async function handleUnlock() {
 
 async function handleDeleteVersion() {
   if (!currentVersion.value) return
-  if (currentVersion.value.is_finalized) {
-    showWarning('已定稿版本不能删除，请先解锁')
+  if (currentVersion.value.is_locked) {
+    showWarning('锁定版本不能删除，请先解锁')
     return
   }
   const deletedVersionId = currentVersion.value.id
   showConfirmModal({
     title: '删除版本',
-    message: `确定删除 v${currentVersion.value.version_number} 版本吗？此操作不可恢复。`,
+    message: `确定删除 v${currentVersion.value.version_number} 版本吗？将级联移入回收站（含其下卷版本与下游数据），可在 7 天犹豫期内恢复。`,
     confirmText: '删除',
     cancelText: '取消',
     danger: true,
@@ -506,7 +682,7 @@ async function handleDeleteVersion() {
       close()
       try {
         await worldviewApi.remove(projectId.value, deletedVersionId)
-        showSuccess('版本已删除')
+        showSuccess('版本已移入回收站')
         // 重新加载版本列表并切换到最新版本
         await loadVersions()
         // loadVersions 会加载 versions[0]（最新版本），确保聊天也重新加载
@@ -515,7 +691,68 @@ async function handleDeleteVersion() {
           loadWelcome()
         }
       } catch {
-        showError('删除失败')
+        // request.js 已统一提示后端错误（含「已被 N 个大纲版本引用，无法删除」的引用拦截文案）
+      }
+    },
+  })
+}
+
+// ---- 已删除版本覆盖层：恢复 / 预览 / 删除（犹豫期） ----
+
+/** 恢复：调 restore 接口，成功后刷新版本列表并选中恢复后的版本（进入正常态） */
+async function handleRestoreVersion() {
+  if (!isDeletedVersion.value || !currentVersion.value?.id) return
+  showConfirmModal({
+    title: '恢复版本',
+    message: `确定恢复 v${currentVersion.value.version_number} 版本吗？将级联恢复到顶，并向恢复其下所有卷版本与下游数据。`,
+    confirmText: '恢复',
+    variant: 'accent',
+    onConfirm: async (close) => {
+      close()
+      try {
+        await worldviewApi.restore(projectId.value, currentVersion.value.id)
+        showSuccess('版本已恢复')
+        overlayPreview.value = false
+        await refreshVersionList(currentVersion.value.id)
+        // 恢复后进入正常态（chat 已在 watch(currentVersion) 中重载）
+      } catch {
+        // request.js 已统一提示
+      }
+    },
+  })
+}
+
+/** 预览：切换为只读预览态，可看内容但不可改 */
+function handlePreviewDeleted() {
+  overlayPreview.value = true
+}
+
+/** 已删除版本覆盖层的「删除」：按犹豫期判断，满 7 天才可删，点击仍弹确认框 */
+function handleDeleteDeleted() {
+  if (!isDeletedVersion.value || !currentVersion.value?.id) return
+  if (!deleteAllowed.value) {
+    showWarning(`犹豫期剩余 ${graceDays.value} 天，暂不可删`)
+    return
+  }
+  const id = currentVersion.value.id
+  const versionNumber = currentVersion.value.version_number
+  showConfirmModal({
+    title: '删除版本',
+    message: `确定彻底删除 v${versionNumber} 吗？犹豫期已满，删除后不可恢复。`,
+    danger: true,
+    confirmText: '删除',
+    onConfirm: async (close) => {
+      close()
+      try {
+        await worldviewApi.remove(projectId.value, id)
+        showSuccess('版本已删除')
+        await loadVersions()
+        if (currentVersion.value && !locked.value && !isDeletedVersion.value) {
+          clearMessages()
+          loadWelcome()
+        }
+      } catch {
+        // request.js 已统一提示（含「锁定版本需先解锁」的后端错误透传）
       }
     },
   })
@@ -529,14 +766,16 @@ async function loadWelcome() {
   const placeholderId = nextMsgId()
 
   try {
-    // 优先从版本数据读取最后一条 AI 问题（随版本保存，无需额外 API 调用）
+    // 优先从版本数据读取最后一条 AI 引导问题（随版本保存，无需额外 API 调用）
     const lastQ = currentVersion.value?.last_question
     const lastOpts = currentVersion.value?.last_options || []
     if (lastQ) {
+      // last_question 只存引导问题：回复（reply）不落库，故正文留空、问题区展示
       messages.value.push({
         id: placeholderId,
         role: 'assistant',
-        content: lastQ,
+        content: '',
+        question: lastQ,
         thinking: '',
         options: lastOpts,
         timestamp: new Date().toISOString(),
@@ -633,11 +872,14 @@ async function handleSend(rawText) {
   const text = (rawText || '').trim()
   if (!text) return
 
-  const contextAll = messages.value.filter((m) => m.content)
+  // 上下文只取当前页面会话内的消息：刷新/重进项目后 messages 会被重建为一条开场问题，
+  // 历史虽已写入 WorldViewChatHistory，但按设计不回读，因此不会进入本轮上下文
+  // 回复或引导问题任一非空即计入（拆字段后，恢复的消息只有 question）
+  const contextAll = messages.value.filter((m) => m.content || m.question)
   const contextSliced = contextCount.value === 'all'
     ? contextAll
     : contextAll.slice(-parseInt(contextCount.value, 10) * 2)
-  const context = contextSliced.map((m) => ({ role: m.role, content: m.content }))
+  const context = contextSliced.map((m) => ({ role: m.role, content: m.content || m.question }))
 
   // 添加用户消息
   messages.value.push({
@@ -661,8 +903,7 @@ async function handleSend(rawText) {
   const oldBaseline = content.value
   isStreaming.value = true
   streamingMsgId.value = msgId
-  let streamReply = ''
-  let streamDoc = ''
+  let streamRaw = ''
   let completed = false
 
   try {
@@ -674,31 +915,26 @@ async function handleSend(rawText) {
           if (evt.type === 'status' && evt.message) {
             // 后端重试/修复进度提示
             updateMsgById(msgId, { thinking: evt.message })
-          } else if (evt.type === 'reply_chunk' && evt.chunk) {
-            streamReply += evt.chunk
-            updateMsgById(msgId, { thinking: streamReply })
-          } else if (evt.type === 'doc_chunk' && evt.chunk) {
-            // ---- 核心：流式更新文档内容 ----
-            // streamDoc 累积后端返回的补丁文档片段，赋值给 content.value 实时更新预览。
-            // baseline.value 保持不变，MarkdownRenderer 通过 content !== baseline 自动计算 diff。
-            // 设计规范：对话只返回内容，不自动保存。diff 对比的是 baseline（上次保存的状态）与当前 content。
-            streamDoc += evt.chunk
-            content.value = streamDoc
+          } else if (evt.type === 'chunk' && evt.content) {
+            // 流式 chunk 打印在对话区的思考区域，给用户「正在工作」的感知
+            streamRaw += evt.content
+            updateMsgById(msgId, { thinking: streamRaw })
           } else if (evt.type === 'complete') {
             completed = true
-            // 使用前端累积的 streamDoc 作为最终内容，确保与流式过程中展示的内容一致。
-            // 若 streamDoc 为空（后端未返回 doc_chunk），则回退到 evt.content。
-            content.value = streamDoc || evt.content || content.value
+            // complete 返回的是后端处理后的最终内容（已应用补丁），直接用于文档预览
+            content.value = evt.content || content.value
             const reply = evt.reply || '世界观文档已更新，请查看左侧预览区'
+            const question = typeof evt.question === 'string' ? evt.question : ''
             const opts = Array.isArray(evt.options) ? [...evt.options] : []
             updateMsgById(msgId, {
               content: reply,
+              question,
               thinking: '',
               options: opts,
               timestamp: new Date().toISOString(),
             })
-            // 记录最后一条 AI 消息，保存/另存时才持久化到版本
-            pendingQuestion.value = reply
+            // 记录最后一条 AI 消息，保存/另存时才持久化到版本（只存引导问题与选项）
+            pendingQuestion.value = question
             pendingOptions.value = opts
             scrollChatToBottom()
           } else if (evt.type === 'error') {
@@ -710,7 +946,7 @@ async function handleSend(rawText) {
     )
 
     if (!completed) {
-      updateMsgById(msgId, { content: streamReply || '世界观文档已更新，请查看左侧预览区', thinking: '' })
+      updateMsgById(msgId, { content: '世界观文档已更新，请查看左侧预览区', thinking: '' })
       scrollChatToBottom()
     }
 
@@ -751,9 +987,9 @@ function handleBeforeUnload(e) {
 
 onMounted(async () => {
   if (setPageHeader) setPageHeader('世界观构建', '与 AI 对话增量构建世界观文档')
-  // 注册全局回调处理 v-html 渲染的 select 的 onchange 事件
-  window.__wvVersionSelect = handleSelectVersion
-  refreshHeader()
+  // 版本下拉已改为模板内 el-select + Teleport，无需注册 v-html 的全局回调
+  // window.__wvVersionSelect = handleSelectVersion
+  // refreshHeader()
   await loadVersions()
   loadWelcome()
   window.addEventListener('beforeunload', handleBeforeUnload)
@@ -784,11 +1020,11 @@ onBeforeUnmount(() => {
     clearInterval(typewriterTimer)
     typewriterTimer = null
   }
-  // 清理全局回调
-  delete window.__wvVersionSelect
+  // 清理全局回调（版本下拉已改 Teleport，DOM 随组件卸载自动移除）
+  // delete window.__wvVersionSelect
   sseController.abort()
   window.removeEventListener('beforeunload', handleBeforeUnload)
-  pageHeaderRightRef.value = ''
+  // pageHeaderRightRef.value = ''
 })
 </script>
 
@@ -804,12 +1040,10 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-.project-layout:has(.wv-doc-view) .project-content {
+.project-layout:has(.wv-doc-view) .page-body {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  max-width: none;
-  padding: 0;
 }
 </style>
 
@@ -825,7 +1059,50 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 12px;
   min-height: 0;
-  padding: 12px;
+  position: relative; // 已删除版本覆盖层的定位祖先
+}
+
+// ---- 已删除版本覆盖层（模糊背景 + 恢复 / 预览 / 删除） ----
+.deleted-version-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border-radius: var(--radius-md);
+}
+
+.deleted-overlay-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 40px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+
+.deleted-overlay-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.deleted-overlay-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.deleted-overlay-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
 }
 
 // ---- 左侧文档区 ----

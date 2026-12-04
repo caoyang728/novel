@@ -6,17 +6,34 @@
     height="82vh"
     @update:visible="$emit('update:visible', $event)"
   >
-    <div class="check-body" v-loading="loading" element-loading-text="AI 正在检测所有角色...">
+    <div
+      v-loading="loading"
+      class="check-body"
+      element-loading-text="AI 正在检测所有角色..."
+    >
       <!-- 检测结果 -->
       <template v-if="phase === 'issues'">
         <div class="check-summary">
           <span class="summary-item">共 <b>{{ issues.length }}</b> 个问题</span>
-          <span v-if="severityCount.high" class="summary-item high">严重 <b>{{ severityCount.high }}</b></span>
-          <span v-if="severityCount.medium" class="summary-item medium">中等 <b>{{ severityCount.medium }}</b></span>
-          <span v-if="severityCount.low" class="summary-item low">轻微 <b>{{ severityCount.low }}</b></span>
+          <span
+            v-if="severityCount.high"
+            class="summary-item high"
+          >严重 <b>{{ severityCount.high }}</b></span>
+          <span
+            v-if="severityCount.medium"
+            class="summary-item medium"
+          >中等 <b>{{ severityCount.medium }}</b></span>
+          <span
+            v-if="severityCount.low"
+            class="summary-item low"
+          >轻微 <b>{{ severityCount.low }}</b></span>
         </div>
 
-        <div v-for="(issue, idx) in issues" :key="idx" class="issue-card">
+        <div
+          v-for="(issue, idx) in issues"
+          :key="idx"
+          class="issue-card"
+        >
           <div class="issue-header">
             <div class="issue-chars">
               <el-tag
@@ -29,14 +46,33 @@
                 {{ name }}
               </el-tag>
             </div>
-            <el-tag size="small" effect="plain">{{ typeLabel(issue.type) }}</el-tag>
-            <el-tag size="small" :type="severityTagType(issue.severity)" effect="dark">
+            <el-tag
+              size="small"
+              effect="plain"
+            >
+              {{ typeLabel(issue.type) }}
+            </el-tag>
+            <el-tag
+              size="small"
+              :type="severityTagType(issue.severity)"
+              effect="dark"
+            >
               {{ severityLabel(issue.severity) }}
             </el-tag>
           </div>
-          <div v-if="issue.field" class="issue-field">涉及字段：<code>{{ issue.field }}</code></div>
-          <div class="issue-desc">{{ issue.description }}</div>
-          <div v-if="issue.suggestion" class="issue-suggestion">
+          <div
+            v-if="issue.field"
+            class="issue-field"
+          >
+            涉及字段：<code>{{ issue.field }}</code>
+          </div>
+          <div class="issue-desc">
+            {{ issue.description }}
+          </div>
+          <div
+            v-if="issue.suggestion"
+            class="issue-suggestion"
+          >
             <span class="sug-label">建议：</span>{{ issue.suggestion }}
           </div>
           <el-input
@@ -53,38 +89,75 @@
         <div class="check-summary">
           <span class="summary-item">AI 优化建议 <b>{{ optimizations.length }}</b> 项</span>
           <span class="opt-select-all">
-            <el-checkbox v-model="allSelected" :indeterminate="isIndeterminate" @change="toggleAll">
+            <el-checkbox
+              v-model="allSelected"
+              :indeterminate="isIndeterminate"
+              @change="toggleAll"
+            >
               {{ allSelected ? '取消全选' : '全选' }}
             </el-checkbox>
           </span>
         </div>
-        <p class="opt-hint">勾选要应用的优化，点击「保存优化」确认；优化保存后会自动同步反向关系。</p>
+        <p class="opt-hint">
+          勾选要应用的优化，点击「保存优化」确认；优化保存后会自动同步反向关系。
+        </p>
 
-        <div v-for="(item, idx) in optimizations" :key="idx" class="opt-card">
+        <div
+          v-for="(item, idx) in optimizations"
+          :key="idx"
+          class="opt-card"
+        >
           <div class="opt-header">
             <el-checkbox v-model="item.selected" />
             <span class="opt-name">{{ item.name }}</span>
-            <el-tag size="small" :type="optTagType(item.type)" effect="dark">
+            <el-tag
+              size="small"
+              :type="optTagType(item.type)"
+              effect="dark"
+            >
               {{ optTypeLabel(item.type) }}
             </el-tag>
           </div>
 
-          <div v-if="(item.params || []).length" class="opt-params">
-            <div v-for="(p, pi) in item.params" :key="pi" class="opt-param">
-              <div class="opt-param-label">{{ fieldLabel(p.param) }}</div>
+          <div
+            v-if="(item.params || []).length"
+            class="opt-params"
+          >
+            <div
+              v-for="(p, pi) in item.params"
+              :key="pi"
+              class="opt-param"
+            >
+              <div class="opt-param-label">
+                {{ fieldLabel(p.param) }}
+              </div>
 
               <!-- 关系字段：双向列表展示 -->
               <template v-if="p.param === 'relationships'">
-                <div v-if="item.type !== 'add'" class="opt-rel-list">
+                <div
+                  v-if="item.type !== 'add'"
+                  class="opt-rel-list"
+                >
                   <span class="opt-rel-sub">原值：</span>
-                  <span v-for="(r, ri) in toArray(p.origin)" :key="'o' + ri" class="opt-value-old">
+                  <span
+                    v-for="(r, ri) in toArray(p.origin)"
+                    :key="'o' + ri"
+                    class="opt-value-old"
+                  >
                     {{ formatRel(r) }}
                   </span>
-                  <span v-if="!toArray(p.origin).length" class="opt-value-empty">无</span>
+                  <span
+                    v-if="!toArray(p.origin).length"
+                    class="opt-value-empty"
+                  >无</span>
                 </div>
                 <div class="opt-rel-list">
                   <span class="opt-rel-sub">新值：</span>
-                  <span v-for="(r, ri) in toArray(p.new)" :key="'n' + ri" class="opt-value-new">
+                  <span
+                    v-for="(r, ri) in toArray(p.new)"
+                    :key="'n' + ri"
+                    class="opt-value-new"
+                  >
                     {{ formatRel(r) }}
                   </span>
                 </div>
@@ -92,20 +165,27 @@
 
               <!-- 新增：只展示新值 -->
               <template v-else-if="item.type === 'add'">
-                <div class="opt-value-new">{{ formatValue(p.new) }}</div>
+                <div class="opt-value-new">
+                  {{ formatValue(p.new) }}
+                </div>
               </template>
 
               <!-- 修改：原值 → 新值 -->
               <template v-else>
                 <div class="opt-change-row">
                   <span class="opt-value-old">{{ hasValue(p.origin) ? formatValue(p.origin) : '无' }}</span>
-                  <el-icon class="opt-arrow"><Right /></el-icon>
+                  <el-icon class="opt-arrow">
+                    <Right />
+                  </el-icon>
                   <span class="opt-value-new">{{ formatValue(p.new) }}</span>
                 </div>
               </template>
             </div>
           </div>
-          <div v-else-if="item.type === 'delete'" class="opt-delete-notice">
+          <div
+            v-else-if="item.type === 'delete'"
+            class="opt-delete-notice"
+          >
             该角色将被删除（可在角色列表中恢复）
           </div>
         </div>
@@ -120,7 +200,9 @@
     </div>
 
     <template #footer>
-      <AppButton @click="close">{{ phase === 'optimizations' ? '取消' : '关闭' }}</AppButton>
+      <AppButton @click="close">
+        {{ phase === 'optimizations' ? '取消' : '关闭' }}
+      </AppButton>
       <AppButton
         v-if="phase === 'issues'"
         variant="ai"
@@ -156,6 +238,7 @@ import { showSuccess, showError, showWarning } from '@/utils/notify'
 const props = defineProps({
   visible: { type: Boolean, default: false },
   projectId: { type: [String, Number], default: '' },
+  volumeVersionId: { type: [String, Number, null], default: null },
 })
 
 const emit = defineEmits(['update:visible', 'saved'])
@@ -273,7 +356,9 @@ async function runCheck() {
   phase.value = 'idle'
   issues.value = []
   try {
-    const res = await characterApi.check(props.projectId)
+    const res = await characterApi.check(props.projectId, {
+      volume_version_id: props.volumeVersionId || null,
+    })
     const parsed = extractJsonFromString(res?.data || '') || {}
     const list = Array.isArray(parsed.issues) ? parsed.issues : []
     list.sort((a, b) => (SEVERITY_ORDER[a.severity] ?? 2) - (SEVERITY_ORDER[b.severity] ?? 2))
@@ -298,7 +383,10 @@ async function runOptimize() {
       description: i.description || '',
       instruction: i.instruction?.trim() || i.suggestion || '请自动优化',
     }))
-    const res = await characterApi.optimize(props.projectId, { issues: issuesPayload })
+    const res = await characterApi.optimize(props.projectId, {
+      issues: issuesPayload,
+      volume_version_id: props.volumeVersionId || null,
+    })
     const parsed = extractJsonFromString(res?.data || '')
     let list = []
     if (Array.isArray(parsed)) {
@@ -329,7 +417,12 @@ async function saveOptimizations() {
   }
   saving.value = true
   try {
-    const res = await characterApi.optimizeSave(props.projectId, { optimizations: items })
+    // 必须带卷版本：同名角色在不同卷版本各存一份，不带版本时后端按项目全量取第一条，
+    // 会把优化写进其它版本的记录（本页展示的是当前卷版本的角色）
+    const res = await characterApi.optimizeSave(props.projectId, {
+      optimizations: items,
+      volume_version_id: props.volumeVersionId || null,
+    })
     showSuccess(`已保存 ${res.saved_count ?? 0} 个角色的优化`)
     if (Array.isArray(res.warnings) && res.warnings.length) {
       showWarning(res.warnings.join('；'))
@@ -389,7 +482,7 @@ watch(
   padding: 14px 16px;
   margin-bottom: 12px;
   border-radius: var(--radius-md);
-  background: var(--glass-bg, rgba(255, 255, 255, 0.03));
+  background: var(--overlay-subtle);
   border: 1px solid var(--glass-border);
 }
 

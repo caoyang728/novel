@@ -1,11 +1,22 @@
 <template>
-  <div class="character-graph" v-loading="loading" element-loading-text="加载关系图谱...">
+  <div
+    v-loading="loading"
+    class="character-graph"
+    element-loading-text="加载关系图谱..."
+  >
     <EmptyState
       v-if="!loading && loadError"
       icon="Warning"
       :text="loadError"
     >
-      <AppButton variant="default" size="small" @click="loadGraph" style="margin-top: 12px">重试</AppButton>
+      <AppButton
+        variant="default"
+        size="small"
+        style="margin-top: 12px"
+        @click="loadGraph"
+      >
+        重试
+      </AppButton>
     </EmptyState>
     <EmptyState
       v-else-if="!loading && !loadError && !nodes.length"
@@ -33,6 +44,8 @@ const props = defineProps({
   projectId: { type: [String, Number], required: true },
   characterId: { type: [String, Number], required: true },
   characterName: { type: String, default: '' },
+  // 图谱按卷版本隔离，不收窄会混入其它版本的同名节点/边（见 api/graph.js 注释）
+  volumeVersionId: { type: [String, Number, null], default: null },
 })
 
 const loading = ref(false)
@@ -50,6 +63,7 @@ async function loadGraph() {
     const res = await graphApi.getSubgraph(props.projectId, {
       name: props.characterName,
       hops: 1,
+      volume_version_id: props.volumeVersionId || null,
     })
     nodes.value = res.data?.nodes || []
     edges.value = res.data?.edges || []

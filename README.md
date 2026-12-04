@@ -144,7 +144,7 @@ novel-agent/
 │   │   ├── prompts.py            # 大纲构建提示词
 │   │   └── urls.py
 │   ├── volume/                   # 卷结构设计
-│   │   ├── models.py             # VolumeVersion, VolumeList
+│   │   ├── models.py             # Volume
 │   │   ├── views.py              # 卷生成/版本管理
 │   │   ├── prompts.py            # 卷生成提示词
 │   │   ├── serializers.py        # 卷序列化器
@@ -485,24 +485,16 @@ AI 辅助生成角色设定，管理角色的：
 - `key_name` - 关键词
 - `content` - 扩展内容
 
-### VolumeVersion（卷版本）
+### Volume（卷）
 - `project` - 关联项目
-- `outline_version` - 关联大纲版本
-- `version_number` - 版本号
-- `is_finalized` - 是否定稿
-- `is_current` - 是否为当前版本
-- `is_deleted` - 是否删除
-- `is_locked` - 是否锁定
-
-### VolumeList（卷）
-- `volume_version` - 关联卷版本
+- `outline` - 关联大纲（PROTECT）
+- `version` - 版本号
 - `volume_number` - 卷号
 - `title` - 卷标题
 - `summary` - 卷摘要
-- `chapters` - 章节列表（JSON）
 - `content` - 卷大纲内容
 - `chapter_count` - 预估章节数
-- `is_locked` - 是否锁定
+- `is_locked` - 是否锁定（定稿）
 
 ### ChapterVersion（章节版本）
 - `volume` - 关联卷
@@ -652,20 +644,25 @@ AI 辅助生成角色设定，管理角色的：
 | `/api/projects/<id>/volumes/optimize/` | POST | AI 优化单卷（流式 SSE） |
 
 ### 章节相关
+
+> 集合级接口的 `volume_id` 走 query string 或请求体；单章级接口的 `chapter_id` 一律走 URL path。
+
 | 接口 | 方法 | 说明 |
 |------|------|------|
-| `/api/projects/<id>/chapters/generate/` | POST | AI 批量生成章节（流式 SSE） |
-| `/api/projects/<id>/chapters/content/` | POST | 生成/续写章节内容（流式 SSE） |
-| `/api/projects/<id>/chapters/verify/` | POST | 章节一致性验证（流式） |
-| `/api/projects/<id>/chapters/verify-fix/` | POST | 修复验证问题（流式） |
-| `/api/projects/<id>/chapters/split/` | POST | 拆分章节（流式） |
-| `/api/projects/<id>/chapters/save/` | POST | 保存/新建章节 |
-| `/api/projects/<id>/chapters/status/` | POST | 章节状态操作（发布/归档/锁定/删除/恢复） |
-| `/api/projects/<id>/chapters/hard-delete/` | POST | 永久删除章节 |
+| `/api/projects/<id>/chapters/` | GET | 加载卷下章节列表（`?volume_id=<vid>`） |
+| `/api/projects/<id>/chapters/` | POST | 新建章节 |
+| `/api/projects/<id>/chapters/summary/generate/` | POST | AI 批量生成章节概述（流式 SSE） |
+| `/api/projects/<id>/chapters/batch-verify/` | POST | 卷级批量校验（流式） |
+| `/api/projects/<id>/chapters/batch-fix/` | POST | 卷级批量修复（流式） |
+| `/api/projects/<id>/chapters/reader-review/` | POST | 读者审阅（流式） |
 | `/api/projects/<id>/chapters/reorder/` | POST | 重新排列章节序号 |
-| `/api/projects/<id>/chapters/volume/<vid>/load/` | GET | 加载卷下章节列表 |
-| `/api/projects/<id>/chapters/<cid>/` | GET | 章节详情 |
-| `/api/projects/<id>/chapters/chat/` | POST | AI 聊天协作写作（流式 SSE） |
+| `/api/projects/<id>/chapters/<cid>/` | GET / PATCH / DELETE | 章节详情 / 更新 / 永久删除（`?confirm_title=<title>`） |
+| `/api/projects/<id>/chapters/<cid>/content/generate/` | POST | 生成章节正文（流式 SSE，含质量闭环） |
+| `/api/projects/<id>/chapters/<cid>/verify/` | POST | 章节质量校验（流式） |
+| `/api/projects/<id>/chapters/<cid>/verify-fix/` | POST | 修复校验问题（流式） |
+| `/api/projects/<id>/chapters/<cid>/split/` | POST | 拆分章节（流式） |
+| `/api/projects/<id>/chapters/<cid>/chat/` | POST | AI 聊天协作写作（流式 SSE） |
+| `/api/projects/<id>/chapters/<cid>/status/` | POST | 章节状态操作（发布/归档/锁定/删除/恢复） |
 
 ### 知识图谱相关
 | 接口 | 方法 | 说明 |
@@ -693,13 +690,13 @@ AI 辅助生成角色设定，管理角色的：
 |------|------|------|
 | `/api/llm-config/` | GET/POST | 获取/更新 LLM 配置 |
 
-## 章节生成优化架构（规划中）
+## 章节生成架构（已实现·逐章生成）
 
 > 详细设计文档：[chapter_generation_architecture.md](docs/chapter_generation_architecture.md)
 >
-> 基于现有系统（卷分析 → 卷大纲 → 两阶段章节生成 + PostgreSQL + pgvector 向量知识库）的优化方案，核心目标：**降低 Token 成本 × 提升生成质量 × 保证跨章节一致性**。
+> 基于系统（卷分析 → 卷大纲 → 两阶段章节生成 + PostgreSQL + pgvector 向量知识库）的优化方案，核心目标：**降低 Token 成本 × 提升生成质量 × 保证跨章节一致性**。
 >
-> 四大核心改进：卷级静态基石缓存锚点 · 批次化动态上下文组装 · 自动反思修复闭环 · 角色动态状态追踪
+> 改造说明见 [.plan/plan-chapter.md](.plan/plan-chapter.md)：Phase 2 已由「批次生成（BATCH_SIZE=2）」改为**逐章生成**，批次解析 / 分批 / 概述微调代码已下线。
 
 ```mermaid
 flowchart TD
@@ -716,59 +713,64 @@ flowchart TD
     F --> G
 
     %% ========== 阶段1：章节概述 ==========
-    G0["阶段1：批量生成章节标题+概述\n（现有 CHAPTER_OUTLINE，已实现）"]
+    G0["阶段1：生成章节标题+概述\n（CHAPTER_OUTLINE_*，JSON 输出）"]
     G["进入卷生成流程"] --> G0
 
-    %% ========== 阶段2：批次生成循环 ==========
-    G0 --> H["开始本卷批次生成\nBATCH_SIZE = 2 或 3（可配置）"]
+    %% ========== 阶段2：逐章生成循环 ==========
+    G0 --> H["阶段2：逐章生成正文\n（每章独立一次 LLM 调用）"]
     H --> I{"本卷所有章节\n是否完成？"}
-    I -- 否 --> J["取出下一批次\n例如第 11-12 章"]
+    I -- 否 --> J["取出下一章\n例如第 12 章"]
 
-    subgraph 动态组装["🧩 动态上下文组装（每次变化）"]
-        J --> K1["J1 提取当前批次章节概述"]
-        J --> K2["J2 取前 N 章摘要 + 后 M 章概述\n（增强 get_adjacent_context）"]
-        J --> K3["J3 从 Character.dynamic_states\n提取本批次相关角色动态状态"]
-        J --> K4["J4 向量语义检索\n取最相关历史片段\n（现有 KnowledgeRetriever）"]
-        J --> K5["J5 取上一批次 2-3 章原文摘要"]
-        K1 & K2 & K3 & K4 & K5 --> L["拼接动态上下文 → User Prompt"]
+    subgraph 动态组装["🧩 动态上下文组装（每章变化）"]
+        J --> K1["K1 取本章标题与概述"]
+        J --> K2["K2 取前 3 章内容末尾 + 后 3 章概述\n（BATCH_PREV/NEXT_CHAPTERS_COUNT）"]
+        J --> K3["K3 取 Character.dynamic_states\n角色动态状态"]
+        J --> K4["K4 取角色轨迹 + 关系子图\n（CharacterTrajectory / GraphService）"]
+        J --> K5["K5 取时间线 + 重要地点\n（TimelineEvent / WorldView 地点）"]
+        J --> K6["K6 向量语义检索\n取最相关历史片段\n（KnowledgeRetriever）"]
+        K1 & K2 & K3 & K4 & K5 & K6 --> L["拼接动态上下文 → User Prompt"]
     end
 
     %% 最终请求拼接
-    L --> M["最终请求拼接：\nSystem=基石（可缓存）\n+ User=动态\n直接 llm.stream() 避免 f-string 坑"]
-    M --> N["📝 LLM 生成初稿\n按分隔符 ════CONTENT_START/END════\n解析多章 JSON"]
+    L --> M["最终请求拼接：\nSystem=基石（可缓存）\n+ User=动态\n基石 System 走 Redis 缓存"]
+    M --> N["📝 LLM 流式生成初稿\n（统一封装层，纯文本输出）\nchunk 事件实时推送前端"]
 
     %% 反思与修复
-    N --> O["🔍 一致性反思\n（复用现有 CHAPTER_VERIFY，自动化）"]
+    N --> O["🔍 一致性反思\n（CHAPTER_VERIFY，自动化）"]
     O --> P{"检测到矛盾？\n且修复次数 ≤ 2 次？"}
-    P -- 是 --> Q["🛠️ 修复矛盾段落\n（复用现有 CHAPTER_VERIFY_FIX，自动化）"]
+    P -- 是 --> Q["🛠️ 修复矛盾段落\n（CHAPTER_VERIFY_FIX，自动化）"]
     Q --> O
     P -- 否 --> R["📊 多维度评分\n（连续性/逻辑/人设/情节/文笔 5 维度）"]
 
     %% 评分与重写
-    R --> S{"平均分 ≥ 阈值？\n且重写次数 ≤ 1 次？"}
+    R --> S{"平均分 ≥ 75？\n且重写次数 ≤ 1 次？"}
     S -- 否 --> T["📋 提取低分维度意见\n定向重写"]
     T --> N
-    S -- 是 --> U["✅ 批次定稿"]
+    S -- 是 --> U["✅ 单章定稿\n（STATUS_DRAFT）"]
 
     %% 状态更新
     subgraph 更新["💾 定稿与记忆更新"]
-        U --> V["章节切片存入长期记忆库\n（现有 post_save signal 自动索引 pgvector）"]
-        U --> W["提取本章角色状态变化\n→ 更新 Character.dynamic_states\n（新增：状态提取 LLM）"]
-        U --> X["标记章节概述为“已完成”\n→ 微调后续章节概述\n（新增：概述微调 LLM，仅微调不动卷大纲）"]
+        U --> V["章节正文变更 →\n重建向量索引 sync_chapter_index"]
+        U --> W["提取本章角色状态变化\n→ 更新 Character.dynamic_states\n（含新角色 / 时间线事件）"]
     end
 
-    V & W & X --> Y["进入下一批次"]
+    W --> Y["推送 chapter 事件并进入下一章"]
     Y --> I
     I -- 是 --> Z["📘 本卷定稿，人工通读审阅"]
 ```
 
-**分阶段落地路线（按 ROI 排序）：**
+**关键实现要点：**
 
-| 阶段 | 核心内容 | 预期收益 |
-|---|---|---|
-| 🏗️ 第一阶段 | 基石上下文 Redis 缓存锚点 + Phase 2 批次生成（2章一批） + 前后章节上下文扩展 | Token 成本下降 30-50%（System Prompt 命中厂商缓存） |
-| 🏗️ 第二阶段 | Character 新增 dynamic_states JSONField + 自动校验修复闭环（≤2次） + 角色状态 LLM 提取 | 跨章节一致性显著提升，角色人设不崩坏 |
-| 🏗️ 第三阶段 | 5维度评分系统（≤1次重写） + 后续章节概述微调（强约束不动核心节点） | 生成质量可控，减少人工审阅返工 |
+| 环节 | 实现 |
+|---|---|
+| 阶段1 概述 | `chapter_outline_generate` 场景，JSON 数组输出（章节号 / 标题 / 概述） |
+| 阶段2 正文 | `chapter_content_generate` 场景，**逐章**流式纯文本，无 JSON 解析降级 |
+| 基石缓存 | 世界观 + 角色 + 卷大纲拼为 System Prompt，写 Redis 缓存锚点命中厂商缓存 |
+| 动态上下文 | 前后各 3 章、角色动态状态、角色轨迹、关系子图、时间线、地点、向量检索 |
+| 质量闭环 | 校验修复 ≤2 轮（`MAX_VERIFY_FIX_LOOPS`）→ 5 维评分 → 低于 75 分定向重写 ≤1 轮（`MAX_REWRITE_LOOPS`） |
+| 后处理 | 角色状态提取（状态更新 / 新角色 / 剧情事件 / 故事时间），非致命 |
+
+> **已下线的旧设计**：批次生成（`BATCH_SIZE=2`）、批次 JSON 降级解析、后续章节概述微调（`CHAPTER_OUTLINE_ADJUST_*`）均已移除。
 
 详细的模块映射表和改造说明见 [docs/chapter_generation_architecture.md](docs/chapter_generation_architecture.md)。
 

@@ -3,6 +3,7 @@
 // ============================================================
 @use 'variables' as *;
 @use 'element-dark';
+@use 'theme-light';
 @use 'transitions';
 
 // ============================================================
@@ -120,6 +121,63 @@ a {
   box-shadow: var(--primary-glow);
 }
 
+// ============================================================
+// 标签页 / 筛选栏 / 区块标题 公共类
+// ============================================================
+.tab-bar {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--glass-border);
+  margin-bottom: 16px;
+}
+
+.tab-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 18px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+
+  &:hover {
+    color: var(--primary);
+    background: rgba(99, 102, 241, 0.08);
+  }
+
+  &.active {
+    color: var(--primary);
+    background: rgba(99, 102, 241, 0.12);
+    font-weight: 600;
+  }
+}
+
+.filter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+
+  .filter-count {
+    margin-left: auto;
+    color: var(--text-muted);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+}
+
+.section-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
 // 文字截断
 .text-ellipsis {
   overflow: hidden;
@@ -147,4 +205,97 @@ a {
 .footer-right {
   display: flex;
   gap: 8px;
+  // 只有一个子元素时 space-between 会把它顶到左边，用 auto 外边距兜底保证始终靠右
+  margin-left: auto;
+}
+
+// ---- 顶栏版本选择器（世界观 / 大纲 / 卷版本共用外观）----
+// 这些 el-select 由各页面 Teleport 到 #header-right-teleport，落在 AppTopBar 内部，
+// 因此统一在此定义全局外观，避免三个页面各写一份。
+.header-version-select {
+  .el-select__wrapper {
+    min-height: 30px;
+    padding: 0 10px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.05) !important;
+    border: 1px solid var(--glass-border) !important;
+    box-shadow: none !important;
+    transition: border-color 0.2s ease, background 0.2s ease;
+  }
+
+  &:hover .el-select__wrapper {
+    border-color: var(--glass-border-strong) !important;
+    background: rgba(255, 255, 255, 0.07) !important;
+  }
+
+  .el-select__wrapper.is-focused {
+    border-color: var(--primary) !important;
+    box-shadow: 0 0 0 2px rgba(129, 140, 248, 0.18) !important;
+  }
+
+  .el-select__selected-item {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .el-select__caret {
+    color: var(--text-muted);
+  }
+}
+
+// 版本下拉选项：左侧版本号 + 右侧状态标签
+.header-version-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.header-version-option__label {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.header-version-option__tag {
+  transform: scale(0.85);
+  transform-origin: center;
+}
+
+.header-version-option__hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+// 版本下拉框底部操作区：新增空白卷版本
+// （内容同样 Teleport 到 body，故用全局类；外层的 .el-select-dropdown__footer
+//   已由 Element Plus 提供 padding 与上边框，这里只做可点击行的外观）
+.header-version-create {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--primary);
+  cursor: pointer;
+  transition: background 0.2s ease;
+
+  &:hover {
+    background: rgba(129, 140, 248, 0.14);
+  }
+}
+
+/* 下拉框 footer 的「删除当前版本」：与「新增版本」同层但用危险色区分，
+   并加分隔线避免与创建操作相邻误点 */
+.header-version-delete {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  color: #f87171;
+
+  &:hover {
+    background: rgba(248, 113, 113, 0.14);
+  }
 }

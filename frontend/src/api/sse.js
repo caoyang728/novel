@@ -1,22 +1,29 @@
 /**
  * SSE 流式请求封装
  *
- * 后端所有流式端点均为 SSE 帧格式：
- *   data: {"type": "task_id", "data": "..."}\n\n
- *   data: {"type": "chunk", "data"|"chunk"|"content": "文本"}\n\n
- *   data: {"type": "complete", ...}\n\n
+ * 后端所有流式端点均为统一后的 SSE 帧格式（data: {json}）：
+ *   data: {"type": "task_id", "data": {...}}\n\n
+ *   data: {"type": "chunk", "content": "文本"}\n\n
+ *   data: {"type": "status", "message": "..."}\n\n
+ *   data: {"type": "complete", ...业务字段（扁平）}\n\n
  *   data: {"type": "error", "message": "..."}\n\n
  *
  * - streamRequest: 聚合返回完整文本
  * - streamRequestRaw: 实时回调，onChunk 收到纯文本增量；
  *   options 可传 onEvent(完整事件对象) / onComplete(complete 事件) / onTaskId(taskId)
  * - 支持 AbortController 中断
- * - 401 自动刷新 token 重放
- * - 超时检测与中断
+ * - 401 自动刷新 token 重放（沿用同一 trace_id）
+ * - 超时检测与中断（响应头前用 timeout，响应头后改用空闲看门狗 idleTimeout）
+ * - 注入 `X-Trace-Id` / `X-Project-Id`：一次流式请求对应一条请求日志
  */
+import { newTraceId, traceHeaders } from '@/utils/trace'
 
 // 刷新 token 的共享 Promise
 let refreshPromise = null
+
+//: 响应头到达后的默认空闲上限（毫秒）：后端 `llm_sse` 在上游静默时每 15s 推一帧
+//: `{"type": "ping"}` 心跳，因此「长时间无任何帧」即代表后端已挂起
+const DEFAULT_IDLE_TIMEOUT = 60000
 
 function getToken() {
   return localStorage.getItem('access_token') || ''
@@ -66,13 +73,12 @@ function createSseParser(handlers = {}) {
     onEvent?.(parsed)
 
     switch (parsed.type) {
-      case 'chunk':
-      case 'thinking_chunk': {
-        // 不同端点字段名不同：content / data / chunk
-        const text = parsed.content ?? parsed.data ?? parsed.chunk ?? ''
+      case 'chunk': {
+        // 统一协议：chunk 载荷固定为 content 字段
+        const text = parsed.content ?? ''
         if (text) {
-          if (parsed.type !== 'thinking_chunk') fullText += text
-          onChunk?.(text, parsed.type)
+          fullText += text
+          onChunk?.(text)
         }
         break
       }
@@ -110,12 +116,25 @@ function createSseParser(handlers = {}) {
 
 /**
  * 内部：发起流式请求并逐帧读取
+ *
+ * 超时分两段：
+ * - 响应头到达前：`timeout`（默认 600s）兜底「连不上 / 不出头」
+ * - 响应头到达后：改用**空闲看门狗** `idleTimeout`（默认 60s），每收到一帧就续期。
+ *   后端静默时会推 `ping` 心跳，故「长时间无任何帧」即代表后端已挂起（例如上游
+ *   LLM 卡住不返回），此时主动中断并给出明确提示，避免界面永久卡住
  */
 async function doStream(url, options = {}, parser) {
-  const { method = 'POST', body, headers: customHeaders = {}, signal, timeout = 600000, _isRetry = false } = options
+  const {
+    method = 'POST', body, headers: customHeaders = {}, signal,
+    timeout = 600000, idleTimeout = DEFAULT_IDLE_TIMEOUT, _isRetry = false, _traceId = '',
+  } = options
+
+  // 一次流式请求一个 trace_id：401 重放时由上方 `_traceId` 透传回来
+  const traceId = _traceId || newTraceId()
 
   const headers = {
     'Content-Type': 'application/json',
+    ...traceHeaders(traceId),
     ...customHeaders,
   }
 
@@ -124,13 +143,33 @@ async function doStream(url, options = {}, parser) {
     headers['Authorization'] = `Bearer ${token}`
   }
 
-  // 超时控制
+  // 超时控制：响应头前用总超时，响应头后换成空闲看门狗
   const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), timeout)
+  let idleTimedOut = false
+  let externalAborted = false
+  let timeoutId = null
+  let idleId = null
+
+  const clearTimers = () => {
+    clearTimeout(timeoutId)
+    clearTimeout(idleId)
+  }
+  const armIdleWatchdog = () => {
+    clearTimeout(idleId)
+    idleId = setTimeout(() => {
+      idleTimedOut = true
+      controller.abort()
+    }, idleTimeout)
+  }
+
+  timeoutId = setTimeout(() => controller.abort(), timeout)
 
   // 合并外部 signal
   if (signal) {
-    signal.addEventListener('abort', () => controller.abort())
+    signal.addEventListener('abort', () => {
+      externalAborted = true
+      controller.abort()
+    })
   }
 
   try {
@@ -145,6 +184,7 @@ async function doStream(url, options = {}, parser) {
 
     // 401 处理（仅重试一次）
     if (res.status === 401 && !_isRetry) {
+      clearTimers()
       try {
         if (!refreshPromise) {
           refreshPromise = doRefreshToken()
@@ -153,7 +193,12 @@ async function doStream(url, options = {}, parser) {
         refreshPromise = null
         return doStream(
           url,
-          { ...options, headers: { ...customHeaders, Authorization: `Bearer ${newToken}` }, _isRetry: true },
+          {
+            ...options,
+            headers: { ...customHeaders, Authorization: `Bearer ${newToken}` },
+            _isRetry: true,
+            _traceId: traceId,
+          },
           parser,
         )
       } catch (err) {
@@ -182,17 +227,25 @@ async function doStream(url, options = {}, parser) {
     const reader = res.body.getReader()
     const decoder = new TextDecoder()
 
+    armIdleWatchdog()
     while (true) {
       const { done, value } = await reader.read()
       if (done) break
+      // 收到任何一帧（含心跳）都续期空闲看门狗
+      armIdleWatchdog()
       parser.feed(decoder.decode(value, { stream: true }))
     }
     parser.flush()
+    clearTimers()
 
     return parser.getFullText()
   } catch (err) {
-    clearTimeout(timeoutId)
+    clearTimers()
     if (err.name === 'AbortError') {
+      if (idleTimedOut && !externalAborted) {
+        // 空闲看门狗：后端长时间一帧都不推（连心跳都没有），判定为已挂起
+        throw new Error('模型长时间无响应，已中断，请重试')
+      }
       throw new Error('请求已取消或超时')
     }
     throw err

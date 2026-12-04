@@ -5,6 +5,7 @@ from apps.project.models import ProjectList
 class TimelineEvent(models.Model):
     """时间线事件"""
     project = models.ForeignKey(ProjectList, on_delete=models.CASCADE, related_name='timeline_events', verbose_name='所属项目')
+    volume_version = models.ForeignKey('volume.VolumeVersion', on_delete=models.CASCADE, null=True, blank=True, related_name='timeline_events', verbose_name='所属卷版本')
     title = models.CharField(max_length=255, verbose_name='事件标题')
     description = models.TextField(blank=True, verbose_name='事件描述')
     era_unit = models.CharField(max_length=50, default='', blank=True, verbose_name='纪元单位')

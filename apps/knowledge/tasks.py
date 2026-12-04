@@ -58,7 +58,8 @@ def delete_outline_task(self, outline_version_id: int):  # noqa: ARG001
     try:
         obj = Outline.objects.get(pk=outline_version_id)
     except Outline.DoesNotExist:
-        return 0
+        logger.warning(f"delete_outline: 大纲 {outline_version_id} 已不存在，按元数据清理")
+        return KnowledgeIndexer().delete_by_metadata('outline_version_id', outline_version_id)
     return KnowledgeIndexer().delete_outline(obj)
 
 
@@ -84,7 +85,8 @@ def delete_worldview_task(self, worldview_id: int):  # noqa: ARG001
     try:
         obj = WorldView.objects.get(pk=worldview_id)
     except WorldView.DoesNotExist:
-        return 0
+        logger.warning(f"delete_worldview: 世界观 {worldview_id} 已不存在，按元数据清理")
+        return KnowledgeIndexer().delete_by_metadata('worldview_id', worldview_id)
     return KnowledgeIndexer().delete_worldview(obj)
 
 
@@ -110,34 +112,23 @@ def delete_character_task(self, character_id: int):  # noqa: ARG001
     try:
         obj = Character.objects.get(pk=character_id)
     except Character.DoesNotExist:
-        return 0
+        logger.warning(f"delete_character: 角色 {character_id} 已不存在，按元数据清理")
+        return KnowledgeIndexer().delete_by_metadata('character_id', character_id)
     return KnowledgeIndexer().delete_character(obj)
 
 
-# ================================================================
-# 卷
-# ================================================================
-@shared_task(bind=True, autoretry_for=(Exception,), max_retries=3, rate_limit='30/m', name='knowledge.index_volume')
-def index_volume_task(self, volume_id: int):  # noqa: ARG001
-    from apps.volume.models import Volume
-    from .indexer import KnowledgeIndexer
-    try:
-        obj = Volume.objects.get(pk=volume_id)
-    except Volume.DoesNotExist:
-        logger.warning(f"index_volume: {volume_id} 不存在，跳过")
-        return 0
-    return KnowledgeIndexer().index_volume(obj)
+@shared_task(bind=True, autoretry_for=(Exception,), max_retries=3, name='knowledge.index_characters_bulk')
+def index_characters_bulk_task(self, character_ids: list):  # noqa: ARG001
+    """批量索引角色：章节生成等批量路径专用，避免逐条任务"""
 
-
-@shared_task(bind=True, autoretry_for=(Exception,), max_retries=2, name='knowledge.delete_volume')
-def delete_volume_task(self, volume_id: int):  # noqa: ARG001
-    from apps.volume.models import Volume
+    from apps.characters.models import Character
     from .indexer import KnowledgeIndexer
-    try:
-        obj = Volume.objects.get(pk=volume_id)
-    except Volume.DoesNotExist:
+    if not character_ids:
         return 0
-    return KnowledgeIndexer().delete_volume(obj)
+    objs = list(Character.objects.filter(pk__in=character_ids))
+    if not objs:
+        return 0
+    return KnowledgeIndexer().index_characters_bulk(objs)
 
 
 # ================================================================
@@ -162,8 +153,66 @@ def delete_chapter_task(self, chapter_id: int):  # noqa: ARG001
     try:
         obj = ChapterList.objects.get(pk=chapter_id)
     except ChapterList.DoesNotExist:
-        return 0
+        logger.warning(f"delete_chapter: 章节 {chapter_id} 已不存在，按元数据清理")
+        return KnowledgeIndexer().delete_by_metadata('chapter_id', chapter_id)
     return KnowledgeIndexer().delete_chapter(obj)
+
+
+# ================================================================
+# 时间线事件（原缺失，补齐检索缺口）
+# ================================================================
+@shared_task(bind=True, autoretry_for=(Exception,), max_retries=3, name='knowledge.index_timeline_event')
+def index_timeline_event_task(self, event_id: int):  # noqa: ARG001
+    from apps.timeline.models import TimelineEvent
+    from .indexer import KnowledgeIndexer
+    try:
+        obj = TimelineEvent.objects.get(pk=event_id)
+    except TimelineEvent.DoesNotExist:
+        logger.warning(f"index_timeline_event: 事件 {event_id} 不存在，跳过")
+        return 0
+    return KnowledgeIndexer().index_timeline_event(obj)
+
+
+@shared_task(bind=True, autoretry_for=(Exception,), max_retries=2, name='knowledge.delete_timeline_event')
+def delete_timeline_event_task(self, event_id: int):  # noqa: ARG001
+    from apps.timeline.models import TimelineEvent
+    from .indexer import KnowledgeIndexer
+    try:
+        obj = TimelineEvent.objects.get(pk=event_id)
+    except TimelineEvent.DoesNotExist:
+        logger.warning(f"delete_timeline_event: 事件 {event_id} 已不存在，按元数据清理")
+        return KnowledgeIndexer().delete_by_metadata('event_id', event_id)
+    return KnowledgeIndexer().delete_timeline_event(obj)
+
+
+@shared_task(bind=True, autoretry_for=(Exception,), max_retries=3, name='knowledge.index_timeline_events_bulk')
+def index_timeline_events_bulk_task(self, event_ids: list):  # noqa: ARG001
+    """批量索引时间线事件：章节生成等批量路径专用"""
+
+    from apps.timeline.models import TimelineEvent
+    from .indexer import KnowledgeIndexer
+    if not event_ids:
+        return 0
+    objs = list(TimelineEvent.objects.filter(pk__in=event_ids))
+    if not objs:
+        return 0
+    return KnowledgeIndexer().index_timeline_events_bulk(objs)
+
+
+# ================================================================
+# 项目级清理（软删项目时显式清空向量）
+# ================================================================
+@shared_task(bind=True, autoretry_for=(Exception,), max_retries=2, name='knowledge.delete_project_knowledge')
+def delete_project_knowledge_task(self, project_id: int):  # noqa: ARG001
+    """清空某项目的全部向量
+
+    项目软删走 `is_deleted=True`（对象仍在库中），`KnowledgeVector` 的真实外键
+    ON DELETE CASCADE 只对**硬删**生效，故必须显式清理，否则向量长期残留。
+    """
+    from .models import KnowledgeVector
+    deleted, _ = KnowledgeVector.objects.filter(project_id=project_id).delete()
+    logger.info(f"delete_project_knowledge: 项目 {project_id} 清理 {deleted} 条向量记录")
+    return deleted
 
 
 # ================================================================

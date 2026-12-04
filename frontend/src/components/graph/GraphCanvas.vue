@@ -1,10 +1,15 @@
 <template>
-  <div ref="containerRef" class="graph-canvas" />
+  <div
+    ref="containerRef"
+    class="graph-canvas"
+    :style="{ background: palette.graphBg }"
+  />
 </template>
 
 <script setup>
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import cytoscape from 'cytoscape'
+import { useChartTheme } from '@/composables/useChartTheme'
 
 const props = defineProps({
   // 原始节点：{ id, name, node_type, description, properties }
@@ -17,6 +22,9 @@ const emit = defineEmits(['nodeClick', 'blankClick'])
 
 const containerRef = ref(null)
 let cy = null
+
+// 画布骨架色随主题切换（节点/边类型的语义色两套主题通用，不参与）
+const { palette } = useChartTheme()
 
 // 关系类型 -> 边颜色
 const EDGE_COLORS = {
@@ -71,9 +79,9 @@ function getStyle() {
       selector: 'node[ntype="character"]',
       style: {
         'background-color': '#6366f1', 'border-color': '#818cf8', 'border-width': 2,
-        'label': 'data(label)', 'color': '#e0e7ff', 'font-size': '11px',
+        'label': 'data(label)', 'color': palette.value.graphNodeLabels.character, 'font-size': '11px',
         'text-valign': 'bottom', 'text-margin-y': 8, 'text-halign': 'center',
-        'text-outline-color': '#0f172a', 'text-outline-width': 2.5,
+        'text-outline-color': palette.value.graphLabelOutline, 'text-outline-width': 2.5,
         'text-wrap': 'ellipsis', 'text-max-width': '80px',
         'width': (el) => Math.max(36, Math.min(58, 30 + el.data('deg') * 5)),
         'height': (el) => Math.max(36, Math.min(58, 30 + el.data('deg') * 5)),
@@ -83,10 +91,10 @@ function getStyle() {
       selector: 'node[ntype="faction"]',
       style: {
         'background-color': '#ef4444', 'border-color': '#f87171', 'border-width': 2.5,
-        'shape': 'hexagon', 'label': 'data(label)', 'color': '#fecaca',
+        'shape': 'hexagon', 'label': 'data(label)', 'color': palette.value.graphNodeLabels.faction,
         'font-size': '12px', 'font-weight': 'bold',
         'text-valign': 'bottom', 'text-margin-y': 10, 'text-halign': 'center',
-        'text-outline-color': '#0f172a', 'text-outline-width': 2.5,
+        'text-outline-color': palette.value.graphLabelOutline, 'text-outline-width': 2.5,
         'width': 48, 'height': 48,
       },
     },
@@ -94,10 +102,10 @@ function getStyle() {
       selector: 'node[ntype="location"]',
       style: {
         'background-color': '#166534', 'border-color': '#22c55e', 'border-width': 2,
-        'shape': 'diamond', 'label': 'data(label)', 'color': '#bbf7d0',
+        'shape': 'diamond', 'label': 'data(label)', 'color': palette.value.graphNodeLabels.location,
         'font-size': '11px',
         'text-valign': 'bottom', 'text-margin-y': 8, 'text-halign': 'center',
-        'text-outline-color': '#0f172a', 'text-outline-width': 2.5,
+        'text-outline-color': palette.value.graphLabelOutline, 'text-outline-width': 2.5,
         'width': 40, 'height': 40,
       },
     },
@@ -105,21 +113,21 @@ function getStyle() {
       selector: 'node[ntype="event"]',
       style: {
         'background-color': '#92400e', 'border-color': '#f59e0b', 'border-width': 2,
-        'shape': 'tag', 'label': 'data(label)', 'color': '#fef3c7',
+        'shape': 'tag', 'label': 'data(label)', 'color': palette.value.graphNodeLabels.event,
         'font-size': '10px',
         'text-valign': 'bottom', 'text-margin-y': 8, 'text-halign': 'center',
-        'text-outline-color': '#0f172a', 'text-outline-width': 2.5,
+        'text-outline-color': palette.value.graphLabelOutline, 'text-outline-width': 2.5,
         'width': 36, 'height': 36,
       },
     },
     {
       selector: 'edge',
       style: {
-        'width': 1.5, 'line-color': '#475569', 'target-arrow-color': '#475569',
+        'width': 1.5, 'line-color': palette.value.graphEdge, 'target-arrow-color': palette.value.graphEdge,
         'target-arrow-shape': 'triangle', 'arrow-scale': 0.6,
         'curve-style': 'bezier', 'label': '', 'opacity': 0.6,
-        'font-size': '9px', 'color': '#94a3b8', 'text-rotation': 'autorotate',
-        'text-margin-y': -10, 'text-outline-color': '#0f172a', 'text-outline-width': 2,
+        'font-size': '9px', 'color': palette.value.graphEdgeLabel, 'text-rotation': 'autorotate',
+        'text-margin-y': -10, 'text-outline-color': palette.value.graphLabelOutline, 'text-outline-width': 2,
       },
     },
   ]
@@ -129,7 +137,7 @@ function getStyle() {
       style: { 'line-color': EDGE_COLORS[t], 'target-arrow-color': EDGE_COLORS[t] },
     })
   })
-  s.push({ selector: 'edge[?bidir]', style: { 'source-arrow-shape': 'triangle', 'source-arrow-color': '#475569' } })
+  s.push({ selector: 'edge[?bidir]', style: { 'source-arrow-shape': 'triangle', 'source-arrow-color': palette.value.graphEdge } })
   s.push({ selector: 'edge[etype="所属"]', style: { 'line-style': 'dashed', 'line-dash-pattern': [5, 3], 'opacity': 0.35, 'width': 1 } })
   s.push({ selector: 'node.highlighted', style: { 'border-width': 4, 'border-color': EDGE_HIGHLIGHT, 'z-index': 10 } })
   s.push({
@@ -284,6 +292,11 @@ watch(
   { deep: true },
 )
 
+// 主题切换：只替换样式表，不重跑布局（避免节点位置跳变）
+watch(palette, () => {
+  if (cy) cy.style(getStyle())
+})
+
 function onResize() {
   if (cy) cy.resize()
 }
@@ -314,7 +327,6 @@ defineExpose({
   flex: 1;
   min-height: 0;
   border-radius: var(--radius-lg);
-  background: rgba(0, 0, 0, 0.25);
   border: 1px solid var(--glass-border);
   position: relative;
   overflow: hidden;

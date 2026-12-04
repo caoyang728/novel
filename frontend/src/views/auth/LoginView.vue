@@ -1,7 +1,11 @@
 <template>
   <div class="login-view">
-    <h2 class="form-title">登录</h2>
-    <p class="form-subtitle">欢迎回来，请输入您的账号</p>
+    <h2 class="form-title">
+      登录
+    </h2>
+    <p class="form-subtitle">
+      欢迎回来，请输入您的账号
+    </p>
 
     <el-form
       ref="formRef"
@@ -10,7 +14,10 @@
       label-position="top"
       @submit.prevent="handleLogin"
     >
-      <el-form-item label="用户名" prop="username">
+      <el-form-item
+        label="用户名"
+        prop="username"
+      >
         <el-input
           v-model="form.username"
           placeholder="请输入用户名"
@@ -19,7 +26,10 @@
         />
       </el-form-item>
 
-      <el-form-item label="密码" prop="password">
+      <el-form-item
+        label="密码"
+        prop="password"
+      >
         <el-input
           v-model="form.password"
           type="password"
@@ -45,8 +55,18 @@
     </el-form>
 
     <div class="form-links">
-      <router-link to="/register" class="form-link">注册账号</router-link>
-      <router-link to="/reset-password" class="form-link">忘记密码？</router-link>
+      <router-link
+        to="/register"
+        class="form-link"
+      >
+        注册账号
+      </router-link>
+      <router-link
+        to="/reset-password"
+        class="form-link"
+      >
+        忘记密码？
+      </router-link>
     </div>
   </div>
 </template>

@@ -34,6 +34,10 @@ class KnowledgeIndexer:
     # ================================================================
     def index_outline(self, outline):
         """索引大纲 — 按段落分块，每块 ≤ 512 token"""
+        # 仅「锁定且未删除」入向量库：与 services.sync_outline_index 的判定对齐，
+        # 同时防止「任务排队期间被解锁 / 软删」导致的竞态写入
+        if not outline.is_locked or outline.is_deleted:
+            return self.delete_outline(outline)
         if not outline.content:
             return 0
         chunks = self._chunk_text(outline.content)
@@ -51,6 +55,10 @@ class KnowledgeIndexer:
                 metadata={
                     "version_number": outline.version,
                     "outline_version_id": outline.pk,
+                    # 绑定世界观版本号：便于按世界观维度排查与后续收窄，
+                    # 主过滤条件仍是 outline_version_id（见 retriever）
+                    "worldview_version": outline.worldview.version if outline.worldview_id else None,
+                    "worldview_id": outline.worldview_id,
                     "chunk_index": i,
                     "total_chunks": len(chunks),
                 },
@@ -66,6 +74,10 @@ class KnowledgeIndexer:
     # ================================================================
     def index_worldview(self, worldview):
         """索引世界观 — 将 Markdown content 分块写入"""
+        # 仅「锁定且未删除」入向量库：与 services.sync_worldview_index 的判定对齐，
+        # 同时防止「任务排队期间被解锁 / 软删」导致的竞态写入
+        if not worldview.is_locked or worldview.is_deleted:
+            return self.delete_worldview(worldview)
         content = worldview.content or ''
         if not content.strip():
             return 0
@@ -81,6 +93,8 @@ class KnowledgeIndexer:
                 "content": chunk_text[:65535],
                 "metadata": {
                     "worldview_id": worldview.pk,
+                    # 版本号：同一项目可能存在多个定稿版本，检索侧按此收窄（见 retriever）
+                    "version": worldview.version,
                     "category": "content",
                     "chunk_index": ci,
                     "total_chunks": len(chunks),
@@ -119,6 +133,7 @@ class KnowledgeIndexer:
                 "character_id": character.pk,
                 "name": character.name,
                 "role_type": character.role_type or "",
+                "volume_version_id": character.volume_version_id,
             },
         )
 
@@ -152,42 +167,57 @@ class KnowledgeIndexer:
                 parts.append(f"关系: {', '.join(rels)}")
         return "\n".join(parts)
 
-    # ==================== 卷大纲 ====================
-
-    def index_volume(self, volume):
-        """索引卷大纲"""
-        content = volume.content or volume.summary
-        if not content:
+    def index_characters_bulk(self, characters):
+        """批量索引角色：一次 embed_batch + 一次 bulk_upsert（批量路径专用）"""
+        entries, texts = [], []
+        for c in characters:
+            if c.is_deleted:
+                self.delete_character(c)
+                continue
+            content = self._format_character(c)
+            if not content:
+                continue
+            entries.append({
+                "id": f"{c.project_id}_character_{c.pk}",
+                "project_id": c.project_id,
+                "doc_type": "character",
+                "content": content[:65535],
+                "metadata": {
+                    "character_id": c.pk,
+                    "name": c.name,
+                    "role_type": c.role_type or "",
+                    "volume_version_id": c.volume_version_id,
+                },
+            })
+            texts.append(content)
+        if not entries:
             return 0
-        pk = f"{volume.project_id}_volume_{volume.pk}"
-        return self._upsert_doc(
-            pk=pk,
-            project_id=volume.project_id,
-            doc_type="volume",
-            content=content,
-            metadata={
-                "volume_id": volume.pk,
-                "volume_number": volume.volume_number,
-                "volume_title": volume.title,
-                "chapter_count": volume.chapter_count or 0,
-            },
-        )
-
-    def delete_volume(self, volume):
-        return self._delete_by_prefix(f"{volume.project_id}_volume_{volume.pk}")
+        embeddings = self._embed_batch_safe(texts)
+        data = []
+        for entry, emb in zip(entries, embeddings):
+            if emb is None:
+                continue
+            entry["embedding"] = emb
+            data.append(entry)
+        return self._bulk_upsert(data)
 
     # ================================================================
     # 章节（按段落 chunk 拆分）
     # ================================================================
     def index_chapter(self, chapter):
         """按段落拆分章节并索引"""
+        # 软删章节不应有向量：与 services.sync_chapter_index 的判定对齐，
+        # 同时防止「任务排队期间章节被软删」导致的竞态写入
+        if chapter.is_deleted:
+            return self.delete_chapter(chapter)
         # 先删除旧数据
         project_id = chapter.volume.project_id
         # 先删旧的段落
         self._delete_by_prefix(f"{project_id}_chapter_{chapter.pk}")
 
-        # 确定要索引的文本: content 优先, 没有则用 summary
-        text = chapter.content or chapter.summary
+        # 索引文本只取正文：章节概述不入向量库（概述版向量必然被正文版覆盖，属 100% 浪费），
+        # 与 services.sync_chapter_index 的「无正文即清索引」判定单一化
+        text = (chapter.content or '').strip()
         if not text:
             return 0
         paragraphs = self._chunk_text(text)
@@ -229,12 +259,11 @@ class KnowledgeIndexer:
     # ================================================================
     # 时间线事件（整体索引，不分块）
     # ================================================================
-    def index_timeline_event(self, event):
-        """将时间线事件索引为向量，用于章节生成时的语义检索"""
-        from apps.timeline.models import TimelineEvent
-        project_id = event.project_id
+    def _format_event_text(self, event):
+        """构建时间线事件的索引文本：标题 + 时间 + 类型 + 地点 + 关联人物 + 描述
 
-        # 构建索引文本：标题 + 描述 + 时间 + 类型 + 地点 + 关联人物
+        单条索引与批量索引共用，保证两条路径的索引文本完全一致。
+        """
         time_str = ""
         if event.start_year is not None:
             era = event.era_unit or ""
@@ -257,8 +286,17 @@ class KnowledgeIndexer:
             parts.append(f"相关人物：{char_names}")
         if event.description:
             parts.append(f"描述：{event.description}")
+        return "\n".join(parts)
 
-        content = "\n".join(parts)
+    def index_timeline_event(self, event):
+        """将时间线事件索引为向量，用于章节生成时的语义检索"""
+        project_id = event.project_id
+
+        # 停用的事件不参与检索，顺带清理已有向量
+        if not event.is_active:
+            return self.delete_timeline_event(event)
+
+        content = self._format_event_text(event)
         pk = f"{project_id}_timeline_{event.pk}"
 
         embedding = self._embed_batch_safe([content])
@@ -276,12 +314,49 @@ class KnowledgeIndexer:
                 "event_type": event.event_type or "",
                 "start_year": event.start_year,
                 "location": event.location or "",
+                "volume_version_id": event.volume_version_id,
             },
             "embedding": embedding[0],
         }])
 
     def delete_timeline_event(self, event):
         return self._delete_by_prefix(f"{event.project_id}_timeline_{event.pk}")
+
+    def index_timeline_events_bulk(self, events):
+        """批量索引时间线事件：一次 embed_batch + 一次 bulk_upsert"""
+        entries, texts = [], []
+        for ev in events:
+            if not ev.is_active:
+                self.delete_timeline_event(ev)
+                continue
+            content = self._format_event_text(ev)
+            if not content:
+                continue
+            entries.append({
+                "id": f"{ev.project_id}_timeline_{ev.pk}",
+                "project_id": ev.project_id,
+                "doc_type": "timeline_event",
+                "content": content[:65535],
+                "metadata": {
+                    "event_id": ev.pk,
+                    "event_title": ev.title,
+                    "event_type": ev.event_type or "",
+                    "start_year": ev.start_year,
+                    "location": ev.location or "",
+                    "volume_version_id": ev.volume_version_id,
+                },
+            })
+            texts.append(content)
+        if not entries:
+            return 0
+        embeddings = self._embed_batch_safe(texts)
+        data = []
+        for entry, emb in zip(entries, embeddings):
+            if emb is None:
+                continue
+            entry["embedding"] = emb
+            data.append(entry)
+        return self._bulk_upsert(data)
 
     # ================================================================
     # Chunk 策略（保持原 Milvus 版完全一致的 token/overlap 算法）
@@ -478,6 +553,19 @@ class KnowledgeIndexer:
             logger.warning(f"按前缀删除向量失败 (prefix={prefix}): {e}")
             return 0
 
+    def delete_by_metadata(self, key, value):
+        """对象已被硬删除、无法从实例取 project_id 时，按元数据业务 ID 清理向量
+
+        硬删除（含级联删除）后对象已不在表中，按实例构造 id 前缀不可行，
+        因此退化为按 metadata 中记录的业务 ID 删除。
+        """
+        try:
+            deleted, _ = KnowledgeVector.objects.filter(**{f"metadata__{key}": value}).delete()
+            return deleted
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"按元数据删除向量失败 ({key}={value}): {e}")
+            return 0
+
     # ================================================================
     # 全量重建
     # ================================================================
@@ -492,32 +580,35 @@ class KnowledgeIndexer:
         from apps.outline.models import Outline
         from apps.worldview.models import WorldView
         from apps.characters.models import Character
-        from apps.volume.models import Volume
         from apps.chapter.models import ChapterList
         from apps.timeline.models import TimelineEvent
 
         count = 0
-        versions = Outline.objects.filter(project_id=project_id, is_finalized=True, is_deleted=False)
+        versions = Outline.objects.filter(
+            project_id=project_id, is_locked=True, is_deleted=False
+        ).select_related('worldview')
         for v in versions:
             count += self.index_outline(v) or 0
         logger.info(f"  大纲已索引: {versions.count()} 条")
+        # 只索引已锁定世界观：与 services.sync_worldview_index 的策略保持一致，
+        # 否则重建会写入未锁定版本的向量（显式触发路径永远不会写入）
         worldview = WorldView.objects.filter(
-            project_id=project_id, is_deleted=False
+            project_id=project_id, is_locked=True, is_deleted=False
         ).order_by('-version').first()
         if worldview:
             count += self.index_worldview(worldview) or 0
             logger.info("  世界观已索引")
         else:
             logger.info("  世界观不存在, 跳过")
+        # 注：卷大纲 / 随手记不参与向量检索，重建时同样不写入
         characters = Character.objects.filter(project_id=project_id, is_deleted=False)
         for c in characters:
             count += self.index_character(c) or 0
         logger.info(f"  角色已索引: {characters.count()} 条")
-        volumes = Volume.objects.filter(project_id=project_id)
-        for v in volumes:
-            count += self.index_volume(v) or 0
-        logger.info(f"  卷大纲已索引: {volumes.count()} 条")
-        chapters = ChapterList.objects.filter(volume__project_id=project_id)
+        # 排除软删章节：与 services.sync_chapter_index 的策略保持一致
+        chapters = ChapterList.objects.filter(
+            volume__project_id=project_id, is_deleted=False,
+        )
         for ch in chapters:
             count += self.index_chapter(ch) or 0
         logger.info(f"  章节已索引: {chapters.count()} 条")

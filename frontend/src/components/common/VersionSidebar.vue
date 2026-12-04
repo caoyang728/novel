@@ -2,38 +2,57 @@
   <div class="version-sidebar glass-surface">
     <div class="version-header">
       <span class="version-title">版本列表</span>
-      <el-button size="small" text @click="$emit('refresh')">
+      <el-button
+        size="small"
+        text
+        @click="$emit('refresh')"
+      >
         <el-icon><Refresh /></el-icon>
       </el-button>
     </div>
 
-    <div class="version-list" v-loading="loading">
-      <div v-if="versions.length === 0" class="version-empty">
+    <div
+      v-loading="loading"
+      class="version-list"
+    >
+      <div
+        v-if="versions.length === 0"
+        class="version-empty"
+      >
         暂无版本
       </div>
       <div
         v-for="version in versions"
         :key="version.id"
         class="version-item"
-        :class="{ active: currentVersionId === version.id, finalized: version.is_finalized }"
+        :class="{ active: currentVersionId === version.id, locked: version.is_locked }"
         @click="$emit('select', version)"
       >
         <div class="version-info">
           <span class="version-number">v{{ version.version_number }}</span>
-          <el-tag v-if="version.is_finalized" type="success" size="small">已定稿</el-tag>
+          <el-tag
+            v-if="version.is_locked"
+            type="success"
+            size="small"
+          >
+            已锁定
+          </el-tag>
         </div>
         <div class="version-meta">
           {{ formatDate(version.created_at, 'datetime') }}
         </div>
-        <div class="version-actions" @click.stop>
+        <div
+          class="version-actions"
+          @click.stop
+        >
           <el-button
-            v-if="!version.is_finalized"
+            v-if="!version.is_locked"
             size="small"
             text
             type="success"
-            @click="$emit('finalize', version)"
+            @click="$emit('lock', version)"
           >
-            定稿
+            锁定
           </el-button>
           <el-button
             size="small"
@@ -59,7 +78,7 @@ defineProps({
   loading: { type: Boolean, default: false },
 })
 
-defineEmits(['select', 'delete', 'finalize', 'refresh'])
+defineEmits(['select', 'delete', 'lock', 'refresh'])
 </script>
 
 <style lang="scss" scoped>
@@ -106,7 +125,7 @@ defineEmits(['select', 'delete', 'finalize', 'refresh'])
   margin-bottom: 4px;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: var(--glass-bg-1);
   }
 
   &.active {
@@ -114,7 +133,7 @@ defineEmits(['select', 'delete', 'finalize', 'refresh'])
     border: 1px solid rgba(129, 140, 248, 0.2);
   }
 
-  &.finalized {
+  &.locked {
     opacity: 0.7;
   }
 }

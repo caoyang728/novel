@@ -1,12 +1,13 @@
 from django.shortcuts import get_object_or_404
 from django.db import transaction
-from django.http import StreamingHttpResponse
 from rest_framework import status
 from rest_framework.response import Response
 from apps.project.base import BaseAPIView
 from apps.project.models import ProjectList
 from apps.worldview.utils import get_worldview_context
-from agent.llm import get_llm
+from utils.helpers import resolve_outline_worldview
+from agent.llm_client import ResponseFormat, get_llm_client
+from agent.llm_sse import llm_sse_response
 from loguru import logger
 from .models import TimelineEvent
 from .serializers import (
@@ -19,48 +20,54 @@ from .serializers import (
     TimelineGenerateFieldsSerializer,
 )
 from .prompts import (
+    SINGLE_ITEM_OPTIMIZE_PROMPT,
+    TIMELINE_CHECK_OPTIMIZE_PROMPT,
+    TIMELINE_CHECK_PROMPT,
+    TIMELINE_GENERATE_FIELDS_PROMPT,
     TIMELINE_GENERATION_PROMPT,
     TIMELINE_INCREMENTAL_PROMPT,
     TIMELINE_MERGE_PROMPT,
-    SINGLE_ITEM_OPTIMIZE_PROMPT,
-    TIMELINE_CHECK_PROMPT,
-    TIMELINE_CHECK_OPTIMIZE_PROMPT,
-    TIMELINE_GENERATE_FIELDS_PROMPT
 )
 from langchain_core.prompts import ChatPromptTemplate
-import json
-import re
+from .schemas import (
+    TIMELINE_GENERATION_SCHEMA,
+    TIMELINE_CHAT_SCHEMA,
+    TIMELINE_SINGLE_OPTIMIZE_SCHEMA,
+    TIMELINE_GENERATE_FIELDS_SCHEMA,
+    TIMELINE_MERGE_SCHEMA,
+    TIMELINE_CHECK_SCHEMA,
+    TIMELINE_CHECK_OPTIMIZE_SCHEMA,
+)
+# 索引显式触发入口：事件内容变更 / 合并且被删除的事件下线
+from apps.knowledge.services import sync_timeline_event_delete
+from apps.volume.models import Volume, VolumeVersion
+from apps.volume.services import VolumeService
+
+
+def _safe_int(value):
+    """把 query / 请求体参数安全转为 int；非法值返回 None（避免脏入参抛异常）"""
+    try:
+        return int(value)
+    except (ValueError, TypeError):
+        return None
 
 
 def _sync_event_after_save(event):
-    """事件保存后异步同步图谱和知识库索引"""
+    """事件保存后异步同步图谱和知识库索引（统一走 services，不再同步阻塞 web 进程）"""
+    from apps.knowledge.services import sync_timeline_event_index
+
     try:
-        from apps.graph.tasks import sync_timeline_event_task
-        sync_timeline_event_task.delay(event.pk)
-    except Exception:
-        pass
-    try:
-        from apps.knowledge.indexer import KnowledgeIndexer
-        indexer = KnowledgeIndexer()
-        indexer.index_timeline_event(event)
+        sync_timeline_event_index(event.pk)
     except Exception:
         pass
 
 
 def _sync_event_after_delete(event_id, project_id):
-    """事件删除后异步清理图谱和知识库索引"""
+    """事件删除后异步清理图谱和知识库索引（project_id 仅为兼容旧调用签名）"""
+    from apps.knowledge.services import sync_timeline_event_delete
+
     try:
-        from apps.graph.tasks import delete_timeline_event_task
-        delete_timeline_event_task.delay(event_id)
-    except Exception:
-        pass
-    try:
-        from apps.knowledge.indexer import KnowledgeIndexer
-        from apps.knowledge.models import KnowledgeVector
-        indexer = KnowledgeIndexer()
-        KnowledgeVector.objects.filter(
-            project_id=project_id, id__startswith=f"{project_id}_timeline_{event_id}"
-        ).delete()
+        sync_timeline_event_delete(event_id)
     except Exception:
         pass
 
@@ -71,41 +78,54 @@ class BaseTimelineAPIView(BaseAPIView):
         """获取项目并校验归属当前用户"""
         return get_object_or_404(ProjectList, pk=project_id, user=self.request.user)
 
-    def get_worldview_summary(self, project):
-        """获取世界观文档的 Markdown 内容作为上下文"""
-        return get_worldview_context(project)
+    def _resolve_volume_version(self, project, params, fallback_latest=False):
+        """解析事件归属的卷版本（下游数据统一挂卷版本，D3）
 
-    def build_sse_response(self, chain, chain_params, user=None, scene="timeline_generate", project=None, task_type=None):
-        if user is None:
-            user = self.request.user
+        入参优先级：
+        1. `volume_version_id` → 按 id 取（限本项目未软删卷版本）
+        2. `volume_id` → 按卷反查其所属卷版本
+        3. `volume_version` → 按版本号取
+        均解析不到时：`fallback_latest=True` 回退「项目最新未删除卷版本」（创建场景）；
+        否则返回 None（列表过滤场景，保持原有「全项目」行为）。项目尚无卷版本时
+        同样返回 None，不报错。
+        """
+        if params:
+            vv_id = _safe_int(params.get('volume_version_id'))
+            if vv_id is not None:
+                volume_version = VolumeVersion.objects.filter(
+                    pk=vv_id, project=project, is_deleted=False
+                ).first()
+                if volume_version is not None:
+                    return volume_version
+            volume_id = _safe_int(params.get('volume_id'))
+            if volume_id is not None:
+                volume = Volume.objects.select_related('volume_version').filter(
+                    pk=volume_id, project=project
+                ).first()
+                if volume is not None and volume.volume_version is not None:
+                    return volume.volume_version
+            version = _safe_int(params.get('volume_version'))
+            if version is not None:
+                volume_version = VolumeService.get_volume_version(project, version)
+                if volume_version is not None:
+                    return volume_version
+        if fallback_latest:
+            return VolumeService.get_latest_volume_version(project)
+        return None
 
-        llm = get_llm(user=user, scene=scene)
-        full_chain = chain | llm
+    def get_worldview_summary(self, project, volume_version_id=None, outline_version_id=None):
+        """获取世界观文档的 Markdown 内容作为上下文
 
-        def generate():
-            try:
-                last_chunk = None
-                usage_chunk = None
-                full_content = ''
-                for chunk in full_chain.stream(chain_params):
-                    last_chunk = chunk
-                    if hasattr(chunk, 'usage_metadata') and chunk.usage_metadata:
-                        usage_chunk = chunk
-                    content_chunk = chunk.content if hasattr(chunk, 'content') else str(chunk)
-                    if content_chunk:
-                        full_content += content_chunk
-                        yield f"data: {json.dumps({'type': 'chunk', 'data': content_chunk}, ensure_ascii=False)}\n\n"
-                # 记录 token 使用量
-                log_task = task_type or scene
-                self.log_token_usage(log_task, result=last_chunk, usage_result=usage_chunk, user=user, project=project)
-                yield f"data: {json.dumps({'type': 'stream_complete'}, ensure_ascii=False)}\n\n"
-            except Exception as e:
-                yield f"data: {json.dumps({'type': 'error', 'message': str(e)}, ensure_ascii=False)}\n\n"
-
-        response = StreamingHttpResponse(generate(), content_type='text/event-stream')
-        response['X-Accel-Buffering'] = 'no'
-        response['Cache-Control'] = 'no-cache'
-        return response
+        `volume_version_id`：下游选定的卷版本（主口径）——取「该卷版本绑定大纲所绑定的世界观版本」。
+        `outline_version_id`：过渡期兼容口径（前端仍传来源大纲 id）。
+        均未传 / 解析不到时回退「最新未删除版本」。
+        """
+        worldview = resolve_outline_worldview(
+            project,
+            volume_version_id=volume_version_id,
+            outline_version_id=outline_version_id,
+        )
+        return get_worldview_context(project, worldview)
 
     def build_context_section(self, prev_item, next_item, prefix_label="相邻事件上下文（供参考，不要修改）"):
         """构建相邻事件上下文文本，供多个 View 复用"""
@@ -144,7 +164,13 @@ class ApiTimelineEventListView(BaseTimelineAPIView):
         project = self.get_project(project_id)
         events = TimelineEvent.objects.filter(
             project=project
-        ).order_by('start_year', 'start_month', 'end_year', 'end_month')
+        )
+        # 可选按卷版本过滤（volume_version_id / volume_version query 参数）；
+        # 未传或解析不到时保持原有「全项目」行为
+        volume_version = self._resolve_volume_version(project, request.query_params)
+        if volume_version is not None:
+            events = events.filter(volume_version=volume_version)
+        events = events.order_by('start_year', 'start_month', 'end_year', 'end_month')
 
         data = [{
             'id': e.id,
@@ -159,7 +185,11 @@ class ApiTimelineEventListView(BaseTimelineAPIView):
             'is_active': e.is_active
         } for e in events]
 
-        worldview_content = get_worldview_context(project)
+        worldview_content = get_worldview_context(project, resolve_outline_worldview(
+            project,
+            volume_version_id=request.query_params.get('volume_version_id'),
+            outline_version_id=request.query_params.get('outline_version_id'),
+        ))
         worldview_info = None
         if worldview_content:
             overview = worldview_content[:100] + '...' if len(worldview_content) > 100 else worldview_content
@@ -217,9 +247,11 @@ class ApiTimelineEventListView(BaseTimelineAPIView):
                 'is_active': event.is_active
             })
         else:
-            # 创建新记录
+            # 创建新记录（归属卷版本：请求体 volume_version_id / volume_id 优先，
+            # 否则回退最新卷版本；项目尚无卷版本时为 None）
             event = TimelineEvent.objects.create(
                 project=project,
+                volume_version=self._resolve_volume_version(project, request.data, fallback_latest=True),
                 title=validated['title'],
                 description=validated.get('description', ''),
                 era_unit=validated.get('era_unit', ''),
@@ -271,6 +303,8 @@ class ApiTimelineEventDetailView(BaseTimelineAPIView):
                 'errors': serializer.errors
             }, status=status.HTTP_400_BAD_REQUEST)
         serializer.save()
+        # 事件内容变更 → 显式触发索引与图谱同步
+        _sync_event_after_save(event)
         return Response({
             'success': True,
             'message': '更新成功',
@@ -287,6 +321,8 @@ class ApiTimelineEventDetailView(BaseTimelineAPIView):
                 'errors': serializer.errors
             }, status=status.HTTP_400_BAD_REQUEST)
         serializer.save()
+        # 事件内容变更 → 显式触发索引与图谱同步
+        _sync_event_after_save(event)
         return Response({
             'success': True,
             'message': '更新成功',
@@ -308,7 +344,11 @@ class ApiTimelineGenerateView(BaseTimelineAPIView):
     def post(self, request, project_id):
         project = self.get_project(project_id)
 
-        worldview_content = get_worldview_context(project)
+        worldview_content = get_worldview_context(project, resolve_outline_worldview(
+            project,
+            volume_version_id=request.data.get('volume_version_id'),
+            outline_version_id=request.data.get('outline_version_id'),
+        ))
         if not worldview_content:
             return Response({
                 'success': False,
@@ -318,21 +358,39 @@ class ApiTimelineGenerateView(BaseTimelineAPIView):
 
         extra_prompt = request.data.get('extra_prompt', '')
 
+        # 取词直接引用本 app 的 prompts 常量；变量插值仍由 LangChain 完成
         prompt = ChatPromptTemplate.from_messages([
             ("system", TIMELINE_GENERATION_PROMPT)
         ])
 
-        return self.build_sse_response(
-            chain=prompt,
-            chain_params={
+        client = get_llm_client(
+            user=request.user, scene='timeline_generate', project=project,
+            response_format=ResponseFormat.JSON,
+            json_schema=TIMELINE_GENERATION_SCHEMA,
+            task_type='timeline_generate',
+        )
+        chain = prompt | client.runnable
+
+        def _post_process(item):
+            """LLM 输出为事件数组（root 对象包裹 `{"events": [...]}`），扁平化为 complete 载荷"""
+            data = item.data if isinstance(item.data, dict) else {}
+            events = data.get('events', []) if isinstance(data.get('events'), list) else []
+            return {'events': events}
+
+        return llm_sse_response(
+            client,
+            chain=chain,
+            input_vars={
                 "worldview_setting": worldview_content,
                 "worldview_history": '',
                 "worldview_foundation": '',
                 "project_title": project.title,
                 "extra_prompt": extra_prompt
             },
-            project=project,
-            task_type='timeline_generate',
+            timeout=600,
+            error_msg='时间线生成失败，请重试',
+            emit_raw=False,
+            post_process=_post_process,
         )
 
 
@@ -341,7 +399,11 @@ class ApiTimelineChatGenerateView(BaseTimelineAPIView):
     def post(self, request, project_id):
         project = self.get_project(project_id)
 
-        worldview_summary = self.get_worldview_summary(project)
+        worldview_summary = self.get_worldview_summary(
+            project,
+            volume_version_id=request.data.get('volume_version_id'),
+            outline_version_id=request.data.get('outline_version_id'),
+        )
         if not worldview_summary:
             return Response({
                 'success': False,
@@ -353,6 +415,7 @@ class ApiTimelineChatGenerateView(BaseTimelineAPIView):
         last_ai_message = request.data.get('last_ai_message', '')
         current_timeline = request.data.get('current_timeline', '')
 
+        # 取词直接引用本 app 的 prompts 常量；变量插值仍由 LangChain 完成
         if last_ai_message:
             prompt = ChatPromptTemplate.from_messages([
                 ("system", TIMELINE_INCREMENTAL_PROMPT),
@@ -374,11 +437,28 @@ class ApiTimelineChatGenerateView(BaseTimelineAPIView):
         if last_ai_message:
             chain_params["last_ai_message"] = last_ai_message
 
-        return self.build_sse_response(
-            chain=prompt,
-            chain_params=chain_params,
-            project=project,
+        client = get_llm_client(
+            user=request.user, scene='timeline_generate', project=project,
+            response_format=ResponseFormat.JSON,
+            json_schema=TIMELINE_CHAT_SCHEMA,
             task_type='timeline_chat',
+        )
+        chain = prompt | client.runnable
+
+        def _post_process(item):
+            """LLM 输出为变更操作数组（root 对象包裹 `{"items": [...]}`），扁平化为 complete 载荷"""
+            data = item.data if isinstance(item.data, dict) else {}
+            items = data.get('items', []) if isinstance(data.get('items'), list) else []
+            return {'items': items}
+
+        return llm_sse_response(
+            client,
+            chain=chain,
+            input_vars=chain_params,
+            timeout=600,
+            error_msg='时间线生成失败，请重试',
+            emit_raw=False,
+            post_process=_post_process,
         )
 
 
@@ -406,7 +486,11 @@ class ApiTimelineSingleOptimizeView(BaseTimelineAPIView):
         prev_item = validated.get('prev_item')
         next_item = validated.get('next_item')
 
-        worldview_summary = self.get_worldview_summary(project)
+        worldview_summary = self.get_worldview_summary(
+            project,
+            volume_version_id=request.data.get('volume_version_id'),
+            outline_version_id=request.data.get('outline_version_id'),
+        )
         if not worldview_summary:
             return Response({
                 'success': False,
@@ -429,14 +513,28 @@ class ApiTimelineSingleOptimizeView(BaseTimelineAPIView):
             end_month=end_month
         ).format_time_range()
 
+        # 取词直接引用本 app 的 prompts 常量；system 由调用点内联
         prompt = ChatPromptTemplate.from_messages([
             ("system", "你是一位专业的小说时间线规划师。"),
             ("user", SINGLE_ITEM_OPTIMIZE_PROMPT)
         ])
 
-        return self.build_sse_response(
-            chain=prompt,
-            chain_params={
+        client = get_llm_client(
+            user=request.user, scene='timeline_generate', project=project,
+            response_format=ResponseFormat.JSON,
+            json_schema=TIMELINE_SINGLE_OPTIMIZE_SCHEMA,
+            task_type='timeline_single_optimize',
+        )
+        chain = prompt | client.runnable
+
+        def _post_process(item):
+            """LLM 输出为单个事件 JSON 对象，直接作为扁平 complete 载荷"""
+            return item.data if isinstance(item.data, dict) else {}
+
+        return llm_sse_response(
+            client,
+            chain=chain,
+            input_vars={
                 "project_title": project_title,
                 "outline": worldview_summary,
                 "title": title,
@@ -444,8 +542,10 @@ class ApiTimelineSingleOptimizeView(BaseTimelineAPIView):
                 "content": content,
                 "context_section": context_section
             },
-            project=project,
-            task_type='timeline_single_optimize',
+            timeout=600,
+            error_msg='时间线优化失败，请重试',
+            emit_raw=False,
+            post_process=_post_process,
         )
 
 
@@ -468,7 +568,11 @@ class ApiTimelineGenerateFieldsView(BaseTimelineAPIView):
         prev_item = validated.get('prev_item')
         next_item = validated.get('next_item')
 
-        worldview_summary = self.get_worldview_summary(project)
+        worldview_summary = self.get_worldview_summary(
+            project,
+            volume_version_id=request.data.get('volume_version_id'),
+            outline_version_id=request.data.get('outline_version_id'),
+        )
         if not worldview_summary:
             return Response({
                 'success': False,
@@ -483,22 +587,37 @@ class ApiTimelineGenerateFieldsView(BaseTimelineAPIView):
             prefix_label="相邻事件上下文（供参考，生成的时间范围应与之逻辑连贯）"
         )
 
+        # 取词直接引用本 app 的 prompts 常量；system 由调用点内联
         prompt = ChatPromptTemplate.from_messages([
             ("system", "你是一位专业的小说时间线规划师。"),
             ("user", TIMELINE_GENERATE_FIELDS_PROMPT)
         ])
 
-        return self.build_sse_response(
-            chain=prompt,
-            chain_params={
+        client = get_llm_client(
+            user=request.user, scene='timeline_generate', project=project,
+            response_format=ResponseFormat.JSON,
+            json_schema=TIMELINE_GENERATE_FIELDS_SCHEMA,
+            task_type='timeline_generate_fields',
+        )
+        chain = prompt | client.runnable
+
+        def _post_process(item):
+            """LLM 输出为单个事件 JSON 对象，直接作为扁平 complete 载荷"""
+            return item.data if isinstance(item.data, dict) else {}
+
+        return llm_sse_response(
+            client,
+            chain=chain,
+            input_vars={
                 "project_title": project_title,
                 "outline": worldview_summary,
                 "description": description,
                 "context_section": context_section
             },
-            scene="timeline_generate",
-            project=project,
-            task_type='timeline_generate_fields',
+            timeout=600,
+            error_msg='事件字段生成失败，请重试',
+            emit_raw=False,
+            post_process=_post_process,
         )
 
 
@@ -516,7 +635,11 @@ class ApiTimelineMergeView(BaseTimelineAPIView):
         event_ids = serializer.validated_data['event_ids']
         project = self.get_project(project_id)
 
-        worldview_summary = self.get_worldview_summary(project)
+        worldview_summary = self.get_worldview_summary(
+            project,
+            volume_version_id=request.data.get('volume_version_id'),
+            outline_version_id=request.data.get('outline_version_id'),
+        )
         if not worldview_summary:
             return Response({
                 'success': False,
@@ -534,45 +657,28 @@ class ApiTimelineMergeView(BaseTimelineAPIView):
             for e in events
         ])
 
+        # 取词直接引用本 app 的 prompts 常量；变量插值仍由 LangChain 完成
         prompt = ChatPromptTemplate.from_messages([
             ("system", TIMELINE_MERGE_PROMPT)
         ])
 
-        chain = prompt | get_llm(user=request.user, scene="timeline_merge", stream=False)
+        client = get_llm_client(
+            user=request.user, scene='timeline_merge', project=project,
+            response_format=ResponseFormat.JSON,
+            json_schema=TIMELINE_MERGE_SCHEMA,
+            task_type='timeline_merge',
+        )
+        chain = prompt | client.runnable
+
         try:
-            result = chain.invoke({
+            result = client.invoke_chain(chain, {
                 "project_title": project.title or '',
                 "outline": worldview_summary,
                 "events_to_merge": events_text
             })
-            self.log_token_usage('timeline_merge', result=result, user=request.user, project=project)
-            ai_content = result.content if hasattr(result, 'content') else str(result)
-
-            # 改进 JSON 解析：使用非贪婪匹配，支持嵌套花括号
-            json_match = re.search(r'\{.*?\}', ai_content, re.DOTALL)
-            if json_match:
-                try:
-                    ai_data = json.loads(json_match.group())
-                    title = ai_data.get('title', '')
-                    description = ai_data.get('description', '')
-                except json.JSONDecodeError:
-                    # 非贪婪匹配失败，尝试找最外层花括号对
-                    first_brace = ai_content.find('{')
-                    last_brace = ai_content.rfind('}')
-                    if first_brace != -1 and last_brace > first_brace:
-                        try:
-                            ai_data = json.loads(ai_content[first_brace:last_brace + 1])
-                            title = ai_data.get('title', '')
-                            description = ai_data.get('description', '')
-                        except json.JSONDecodeError:
-                            title = events.first().title
-                            description = events.first().description
-                    else:
-                        title = events.first().title
-                        description = events.first().description
-            else:
-                title = events.first().title
-                description = events.first().description
+            ai_data = result.data if isinstance(result.data, dict) else {}
+            title = ai_data.get('title', '')
+            description = ai_data.get('description', '')
         except Exception as e:
             logger.error(f"AI合并生成失败: {e}")
             title = events.first().title
@@ -592,7 +698,14 @@ class ApiTimelineMergeView(BaseTimelineAPIView):
         first_event.end_month = events.last().end_month
         first_event.save()
 
+        # 被合并掉的其余事件：先记 id 再删，删后显式清理图谱（知识库侧由 post_delete 信号兜底）
+        merged_away_ids = list(events.exclude(id=first_event.id).values_list('pk', flat=True))
         events.exclude(id=first_event.id).delete()
+
+        # 合并结果写回首个事件 → 显式触发索引重建
+        _sync_event_after_save(first_event)
+        for eid in merged_away_ids:
+            sync_timeline_event_delete(eid)
 
         return Response({
             'success': True,
@@ -644,6 +757,8 @@ class ApiTimelineSplitView(BaseTimelineAPIView):
             end_pt = points[i + 1]
             new_event = TimelineEvent.objects.create(
                 project=project,
+                # 拆分是同一版本的编排细化 → 子事件继承原事件的卷版本
+                volume_version=event.volume_version,
                 title=f"{event.title}（{i + 1}）",
                 description='',  # 拆分后子事件描述留空，避免所有子事件共享同一描述
                 era_unit=split_era_unit or event.era_unit,
@@ -665,6 +780,11 @@ class ApiTimelineSplitView(BaseTimelineAPIView):
 
         event.delete()
 
+        # 新建子事件 → 批量入索引；原事件 → 下线（含图谱）
+        from apps.knowledge.services import sync_timeline_events_bulk
+        sync_timeline_events_bulk([e['id'] for e in new_events])
+        sync_timeline_event_delete(event_id)
+
         return Response({
             'success': True,
             'message': '拆分成功',
@@ -677,7 +797,11 @@ class ApiTimelineCheckView(BaseTimelineAPIView):
     def post(self, request, project_id):
         project = self.get_project(project_id)
 
-        worldview_summary = self.get_worldview_summary(project)
+        worldview_summary = self.get_worldview_summary(
+            project,
+            volume_version_id=request.data.get('volume_version_id'),
+            outline_version_id=request.data.get('outline_version_id'),
+        )
         if not worldview_summary:
             return Response({
                 'success': False,
@@ -688,6 +812,12 @@ class ApiTimelineCheckView(BaseTimelineAPIView):
         events = TimelineEvent.objects.filter(
             project=project
         ).order_by('start_year', 'start_month', 'end_year', 'end_month')
+
+        # 按卷版本收窄：不带版本会混入其它版本/历史存量事件，既检查错对象，
+        # 也让输入事件数暴涨导致模型输出失控（实测 14 条事件时输出撞满 16000 截断）
+        check_volume_version = self._resolve_volume_version(project, request.data)
+        if check_volume_version is not None:
+            events = events.filter(volume_version=check_volume_version)
 
         if not events.exists():
             return Response({
@@ -700,21 +830,38 @@ class ApiTimelineCheckView(BaseTimelineAPIView):
             for e in events
         ])
 
+        # 取词直接引用本 app 的 prompts 常量；system 由调用点内联
         prompt = ChatPromptTemplate.from_messages([
             ("system", "你是一位专业的时间线审校编辑。"),
             ("user", TIMELINE_CHECK_PROMPT)
         ])
 
-        return self.build_sse_response(
-            chain=prompt,
-            chain_params={
+        client = get_llm_client(
+            user=request.user, scene='timeline_check', project=project,
+            response_format=ResponseFormat.JSON,
+            json_schema=TIMELINE_CHECK_SCHEMA,
+            task_type='timeline_check',
+        )
+        chain = prompt | client.runnable
+
+        def _post_process(item):
+            """LLM 输出为问题数组（root 对象包裹 `{"issues": [...]}`），扁平化为 complete 载荷"""
+            data = item.data if isinstance(item.data, dict) else {}
+            issues = data.get('issues', []) if isinstance(data.get('issues'), list) else []
+            return {'issues': issues}
+
+        return llm_sse_response(
+            client,
+            chain=chain,
+            input_vars={
                 "project_title": project.title or '',
                 "outline": worldview_summary,
                 "current_timeline": current_timeline
             },
-            scene="timeline_check",
-            project=project,
-            task_type='timeline_check',
+            timeout=600,
+            error_msg='时间线检查失败，请重试',
+            emit_raw=False,
+            post_process=_post_process,
         )
 
 
@@ -735,7 +882,11 @@ class ApiTimelineCheckOptimizeView(BaseTimelineAPIView):
 
         project = self.get_project(project_id)
 
-        worldview_summary = self.get_worldview_summary(project)
+        worldview_summary = self.get_worldview_summary(
+            project,
+            volume_version_id=request.data.get('volume_version_id'),
+            outline_version_id=request.data.get('outline_version_id'),
+        )
         if not worldview_summary:
             return Response({
                 'success': False,
@@ -783,22 +934,39 @@ class ApiTimelineCheckOptimizeView(BaseTimelineAPIView):
 
         events_section = '\n\n'.join(events_section_parts)
 
+        # 取词直接引用本 app 的 prompts 常量；system 由调用点内联
         prompt = ChatPromptTemplate.from_messages([
             ("system", "你是一位专业的时间线修复编辑。"),
             ("user", TIMELINE_CHECK_OPTIMIZE_PROMPT)
         ])
 
-        return self.build_sse_response(
-            chain=prompt,
-            chain_params={
+        client = get_llm_client(
+            user=request.user, scene='timeline_check', project=project,
+            response_format=ResponseFormat.JSON,
+            json_schema=TIMELINE_CHECK_OPTIMIZE_SCHEMA,
+            task_type='timeline_check_optimize',
+        )
+        chain = prompt | client.runnable
+
+        def _post_process(item):
+            """LLM 输出为调整结果数组（root 对象包裹 `{"items": [...]}`），扁平化为 complete 载荷"""
+            data = item.data if isinstance(item.data, dict) else {}
+            items = data.get('items', []) if isinstance(data.get('items'), list) else []
+            return {'items': items}
+
+        return llm_sse_response(
+            client,
+            chain=chain,
+            input_vars={
                 "project_title": project.title or '',
                 "outline": worldview_summary,
                 "events_section": events_section,
                 "user_solution": user_solution
             },
-            scene="timeline_check",
-            project=project,
-            task_type='timeline_check_optimize',
+            timeout=600,
+            error_msg='时间线修复失败，请重试',
+            emit_raw=False,
+            post_process=_post_process,
         )
 
 
@@ -820,6 +988,13 @@ class ApiTimelineGraphView(BaseTimelineAPIView):
         events_qs = TimelineEvent.objects.filter(
             project=project, is_active=True
         ).prefetch_related('characters')
+
+        # 按卷版本收窄：图谱与列表同口径（列表已按卷版本过滤）。不带版本会把其它
+        # 版本 / 历史存量（volume_version=None）事件一并画出，出现「列表 1 条、
+        # 图谱 15 条」的口径不一致（实测项目 67）。
+        volume_version = self._resolve_volume_version(project, request.query_params)
+        if volume_version is not None:
+            events_qs = events_qs.filter(volume_version=volume_version)
 
         # 按视图类型过滤
         if view_type == 'character' and character_id:
@@ -870,9 +1045,11 @@ class ApiTimelineGraphView(BaseTimelineAPIView):
         if view_type == 'character' and character_id:
             from apps.characters.models import CharacterTrajectory
             from apps.chapter.models import ChapterList
-            traj_qs = CharacterTrajectory.objects.filter(
-                project=project, character_id=character_id
-            ).select_related('character').order_by('order', 'start_time', 'created_at')
+            traj_qs = CharacterTrajectory.objects.filter(project=project, character_id=character_id)
+            # 轨迹与事件同口径：按卷版本收窄，避免混入其它版本的轨迹
+            if volume_version is not None:
+                traj_qs = traj_qs.filter(volume_version=volume_version)
+            traj_qs = traj_qs.select_related('character').order_by('order', 'start_time', 'created_at')
 
             # 批量查询章节信息
             all_chapter_ids = set()

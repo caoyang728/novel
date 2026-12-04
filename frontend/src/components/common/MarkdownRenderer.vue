@@ -1,5 +1,9 @@
 <template>
-  <div class="markdown-body" :class="{ 'diff-show-background': showDiffBackground }" v-html="parsedHtml" />
+  <div
+    class="markdown-body"
+    :class="{ 'diff-show-background': showDiffBackground }"
+    v-html="parsedHtml"
+  />
 </template>
 
 <script setup>
@@ -143,7 +147,7 @@ const parsedHtml = computed(() => {
   }
 
   code {
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--glass-bg-2);
     padding: 2px 6px;
     border-radius: 4px;
     font-size: 0.9em;
@@ -177,7 +181,7 @@ const parsedHtml = computed(() => {
     }
 
     th {
-      background: rgba(255, 255, 255, 0.04);
+      background: var(--glass-bg-1);
       color: var(--text-secondary);
       font-weight: 600;
     }
